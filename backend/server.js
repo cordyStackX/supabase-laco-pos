@@ -42,8 +42,8 @@ try {
 
 const app = express();
 
-// Behind a reverse proxy, so rate limiting and req.ip see the real client.
-app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS) || 1);
+// Behind a reverse proxy (and optional Vite dev/container proxy), so rate limiting and req.ip see the real client.
+app.set("trust proxy", Number(process.env.TRUST_PROXY_HOPS) || 2);
 app.disable("x-powered-by");
 
 // -------------------------

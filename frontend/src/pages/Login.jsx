@@ -9,12 +9,13 @@ import {
   ShoppingBagIcon,
   ChartIcon,
   PackageIcon,
+  EyeIcon,
+  EyeOffIcon,
 } from "../components/Icons";
 
 const fieldClass =
-  "w-full h-11 pl-10 text-sm rounded-xl border border-gray-300 bg-white " +
-  "focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition " +
-  "m-0 box-border";
+  "w-full h-11 pl-10 text-sm rounded-xl border border-slate-200 bg-white text-slate-900 placeholder:text-slate-400 " +
+  "focus:outline-none focus:ring-2 focus:ring-blue-500/25 focus:border-blue-500 transition";
 
 export default function LogIn() {
   const navigate = useNavigate();
@@ -28,7 +29,6 @@ export default function LogIn() {
 
   const handleLogin = async (e) => {
     e.preventDefault();
-
     setError("");
 
     if (!username || !password) {
@@ -61,79 +61,79 @@ export default function LogIn() {
   };
 
   return (
-    <div className="w-screen h-screen flex bg-slate-50 overflow-hidden">
+    <div className="min-h-screen w-full flex bg-slate-50 text-slate-900">
       {/* LEFT SIDE BRANDING */}
-      <div className="hidden lg:flex w-1/2 relative">
+      <div className="hidden lg:flex w-1/2 relative overflow-hidden bg-slate-950">
         <img
           src={cover}
           alt="Login Cover"
           className="absolute inset-0 w-full h-full object-cover"
         />
 
-        <div className="absolute inset-0 bg-gradient-to-br from-blue-950/90 via-blue-800/80 to-blue-500/70"></div>
+        <div className="absolute inset-0 bg-gradient-to-br from-slate-950/90 via-blue-950/85 to-blue-800/75" />
 
-        <div className="relative z-10 flex flex-col justify-center px-14 text-white">
-          <div className="flex items-center gap-3 mb-10">
-            <div className="w-14 h-14 rounded-2xl overflow-hidden bg-white shadow-lg ring-4 ring-white/20">
+        <div className="relative z-10 flex flex-col justify-center px-14 xl:px-16 text-white">
+          <div className="flex items-center gap-3.5 mb-10">
+            <div className="w-12 h-12 rounded-2xl overflow-hidden bg-white shadow-lg ring-4 ring-white/20 shrink-0">
               <img
                 src={logo}
                 alt="LCCB Logo"
-                className="w-full h-full object-contain"
+                className="w-full h-full object-cover scale-125"
               />
             </div>
             <div>
-              <h1 className="text-2xl font-bold tracking-tight">LCCB Bookstore</h1>
-              <p className="text-sm text-blue-100/80">Point of Sale System</p>
+              <p className="text-lg font-bold tracking-tight">LCCB Bookstore</p>
+              <p className="text-xs text-blue-200/80 font-medium">Point of Sale System</p>
             </div>
           </div>
 
-          <h2 className="text-4xl font-bold mb-4 leading-tight">
+          <h2 className="text-4xl font-bold mb-4 leading-tight tracking-tight">
             Welcome Back
           </h2>
-          <p className="text-lg text-blue-100/90 mb-10 max-w-md">
+          <p className="text-base text-blue-100/90 mb-10 max-w-md leading-relaxed">
             Sign in to manage sales, inventory, orders, and reports for your bookstore.
           </p>
 
-          <div className="space-y-4">
+          <div className="space-y-3.5">
             <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center">
-                <ShoppingBagIcon className="w-5 h-5" />
+              <div className="h-10 w-10 rounded-xl bg-white/12 border border-white/10 backdrop-blur-sm flex items-center justify-center shrink-0">
+                <ShoppingBagIcon className="w-5 h-5 text-blue-100" />
               </div>
-              <span className="text-sm text-blue-50/90">Track sales and transactions</span>
+              <span className="text-sm text-blue-50/90 font-medium">Track sales and transactions</span>
             </div>
             <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center">
-                <PackageIcon className="w-5 h-5" />
+              <div className="h-10 w-10 rounded-xl bg-white/12 border border-white/10 backdrop-blur-sm flex items-center justify-center shrink-0">
+                <PackageIcon className="w-5 h-5 text-blue-100" />
               </div>
-              <span className="text-sm text-blue-50/90">Manage inventory and stock</span>
+              <span className="text-sm text-blue-50/90 font-medium">Manage inventory and stock</span>
             </div>
             <div className="flex items-center gap-3">
-              <div className="h-10 w-10 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center">
-                <ChartIcon className="w-5 h-5" />
+              <div className="h-10 w-10 rounded-xl bg-white/12 border border-white/10 backdrop-blur-sm flex items-center justify-center shrink-0">
+                <ChartIcon className="w-5 h-5 text-blue-100" />
               </div>
-              <span className="text-sm text-blue-50/90">View analytics and reports</span>
+              <span className="text-sm text-blue-50/90 font-medium">View analytics and reports</span>
             </div>
           </div>
         </div>
       </div>
 
       {/* RIGHT SIDE FORM */}
-      <div className="w-full lg:w-1/2 h-full overflow-y-auto flex items-center justify-center px-4 sm:px-8">
-        <div className="w-full max-w-md py-10">
+      <div className="w-full lg:w-1/2 min-h-screen overflow-y-auto flex items-center justify-center px-4 sm:px-8 py-10">
+        <div className="w-full max-w-md bg-white rounded-2xl border border-slate-200/80 shadow-[0_8px_30px_rgba(15,23,42,0.05)] p-7 sm:p-9">
           {/* Header */}
-          <div className="flex items-center gap-3 mb-8">
-            <div className="lg:hidden w-11 h-11 rounded-xl overflow-hidden shadow-lg bg-white border border-gray-100">
+          <div className="flex items-center gap-3.5 mb-7">
+            <div className="lg:hidden w-11 h-11 rounded-2xl overflow-hidden shadow-xs bg-white border border-slate-200 shrink-0">
               <img
                 src={logo}
                 alt="LCCB Logo"
-                className="w-full h-full object-contain"
+                className="w-full h-full object-cover scale-125"
               />
             </div>
             <div>
-              <h1 className="text-2xl font-bold text-gray-900 tracking-tight">
+              <h1 className="text-2xl font-bold text-slate-900 tracking-tight">
                 User Login
               </h1>
-              <p className="text-sm text-gray-500 mt-0.5">
+              <p className="text-sm text-slate-500 mt-0.5">
                 Sign in to access your dashboard
               </p>
             </div>
@@ -141,22 +141,28 @@ export default function LogIn() {
 
           {/* Error banner */}
           {error && (
-            <div className="mb-5 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm flex items-center gap-2.5">
-              <span className="h-2 w-2 rounded-full bg-red-500 shrink-0" />
-              {error}
+            <div className="mb-5 p-3.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm flex items-center gap-2.5">
+              <span className="h-2 w-2 rounded-full bg-rose-500 shrink-0" />
+              <span>{error}</span>
             </div>
           )}
 
           {/* Form */}
-          <form onSubmit={handleLogin} className="space-y-5">
+          <form onSubmit={handleLogin} className="space-y-4">
             <fieldset>
-              <legend className="block mb-1.5 text-sm font-medium text-gray-700">Log in as</legend>
-              <div role="group" aria-label="Account type" className="grid grid-cols-2 gap-1 rounded-xl bg-gray-100 p-1">
+              <legend className="block mb-1.5 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                Log in as
+              </legend>
+              <div role="group" aria-label="Account type" className="grid grid-cols-2 gap-1 rounded-xl bg-slate-100 p-1">
                 <button
                   type="button"
                   aria-pressed={loginAs === "admin"}
                   onClick={() => setLoginAs("admin")}
-                  className={`m-0 h-10 rounded-lg border text-sm font-medium transition ${loginAs === "admin" ? "border-blue-200 bg-white text-blue-700 shadow-sm" : "border-transparent text-gray-500 hover:text-gray-700"}`}
+                  className={`h-9 rounded-lg text-sm font-semibold transition ${
+                    loginAs === "admin"
+                      ? "bg-white text-blue-700 shadow-xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
                 >
                   Admin
                 </button>
@@ -164,7 +170,11 @@ export default function LogIn() {
                   type="button"
                   aria-pressed={loginAs === "sub"}
                   onClick={() => setLoginAs("sub")}
-                  className={`m-0 h-10 rounded-lg border text-sm font-medium transition ${loginAs === "sub" ? "border-blue-200 bg-white text-blue-700 shadow-sm" : "border-transparent text-gray-500 hover:text-gray-700"}`}
+                  className={`h-9 rounded-lg text-sm font-semibold transition ${
+                    loginAs === "sub"
+                      ? "bg-white text-blue-700 shadow-xs"
+                      : "text-slate-500 hover:text-slate-800"
+                  }`}
                 >
                   Sub-admin
                 </button>
@@ -172,40 +182,41 @@ export default function LogIn() {
             </fieldset>
 
             <div>
-              <label className="block mb-1.5 text-sm font-medium text-gray-700">
+              <label className="block mb-1.5 text-sm font-medium text-slate-700">
                 Username
               </label>
               <div className="relative">
-                <UserIcon className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <UserIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type="text"
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   placeholder="Enter username"
-                  className={`${fieldClass} pr-3`}
+                  className={`${fieldClass} pr-3.5`}
                 />
               </div>
             </div>
 
             <div>
-              <label className="block mb-1.5 text-sm font-medium text-gray-700">
+              <label className="block mb-1.5 text-sm font-medium text-slate-700">
                 Password
               </label>
               <div className="relative">
-                <LockIcon className="w-4 h-4 text-gray-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <LockIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
                 <input
                   type={showPassword ? "text" : "password"}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   placeholder="Enter password"
-                  className={`${fieldClass} pr-16`}
+                  className={`${fieldClass} pr-11`}
                 />
                 <button
                   type="button"
+                  aria-label={showPassword ? "Hide password" : "Show password"}
                   onClick={() => setShowPassword(!showPassword)}
-                  className="m-0 absolute right-2 top-1/2 -translate-y-1/2 px-2 h-7 flex items-center justify-center text-blue-600 hover:text-blue-800 text-xs font-semibold"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 h-7 w-7 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition"
                 >
-                  {showPassword ? "Hide" : "Show"}
+                  {showPassword ? <EyeOffIcon className="w-4 h-4" /> : <EyeIcon className="w-4 h-4" />}
                 </button>
               </div>
             </div>
@@ -213,26 +224,28 @@ export default function LogIn() {
             <button
               type="submit"
               disabled={submitting}
-              className="m-0 w-full h-11 rounded-xl bg-gradient-to-r from-blue-600 to-blue-700 text-white text-sm font-semibold shadow-lg shadow-blue-600/25 hover:brightness-105 active:scale-[0.99] transition disabled:opacity-60 disabled:cursor-not-allowed"
+              className="w-full h-11 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm shadow-blue-600/20 active:scale-[0.99] transition disabled:opacity-60 disabled:cursor-not-allowed mt-2"
             >
               {submitting ? "Signing in..." : "Log In"}
             </button>
           </form>
 
           {/* Links */}
-          <div className="mt-6 flex flex-col gap-1.5 text-sm">
+          <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-between text-xs font-medium">
             <button
+              type="button"
               onClick={() => navigate("/")}
-              className="text-blue-600 hover:underline text-left w-max"
+              className="text-slate-500 hover:text-slate-900 transition"
             >
-              ← Back to Home
+              &larr; Back to Home
             </button>
 
             <button
+              type="button"
               onClick={() => navigate("/signin")}
-              className="text-emerald-600 hover:underline text-left w-max"
+              className="text-blue-600 hover:text-blue-700 transition"
             >
-              Create User Account
+              Initial Admin Setup
             </button>
           </div>
         </div>

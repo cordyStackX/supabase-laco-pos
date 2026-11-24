@@ -13,58 +13,276 @@ import {
   FolderIcon,
   AlertTriangleIcon,
   XIcon,
-  PencilIcon,
 } from "../components/Icons";
+import {
+  Card,
+  ConfirmDialog,
+  EmptyState,
+  ErrorState,
+  LoadingState,
+  Modal,
+  PageHeader,
+  StatCard,
+  StatusBadge,
+  ToastStack,
+  uiBtnPrimary,
+  uiBtnSecondary,
+  uiInputClass,
+  uiSelectClass,
+} from "../components/ui/Primitives";
 
 const LOW_STOCK_THRESHOLD = 30;
+
+const getStockQty = (item) => Number(item.stock) || 0;
+const isLowStock = (item) => {
+  const q = getStockQty(item);
+  return q > 0 && q <= LOW_STOCK_THRESHOLD;
+};
+const isOutOfStock = (item) => getStockQty(item) <= 0;
+
+const SIZE_OPTIONS = ["XS", "#20", "Small", "Medium", "Large", "XL", "2XL", "3XL", "4XL"];
+const DEPARTMENT_OPTIONS = ["BSIT", "SHTM", "ARFIEN", "SSLATE"];
+
+const EMPTY_PRODUCT = {
+  name: "",
+  category: "",
+  price: "",
+  barcode: "",
+  stock: 1,
+  size: "",
+  department: "",
+  imageFile: null,
+  imagePreview: "",
+};
+
+const formatCurrency = (value) =>
+  `₱${Number(value || 0).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+
+function AddProductModal({
+  open,
+  values,
+  categories,
+  onChange,
+  onOpenCategoryModal,
+  onClose,
+  onSubmit,
+}) {
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title="Add Product"
+      subtitle="Add a new inventory item with category, pricing, and stock details."
+      icon={PlusIcon}
+      iconTone="blue"
+      size="lg"
+      footer={
+        <>
+          <button type="button" onClick={onClose} className={uiBtnSecondary}>
+            Cancel
+          </button>
+          <button type="button" onClick={onSubmit} className={uiBtnPrimary}>
+            Add Product
+          </button>
+        </>
+      }
+    >
+      <div className="space-y-4">
+        <div>
+          <label className="block text-sm font-medium text-slate-700 mb-1.5">Product Name</label>
+          <input
+            value={values.name}
+            placeholder="Enter product name"
+            className={uiInputClass}
+            onChange={(e) => onChange({ ...values, name: e.target.value })}
+          />
+        </div>
+
+        <div className="grid gap-2.5 sm:grid-cols-[1fr_auto] sm:items-end">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Category</label>
+            <select
+              className={`${uiSelectClass} w-full`}
+              value={values.category}
+              onChange={(e) => onChange({ ...values, category: e.target.value })}
+            >
+              <option value="">Select Category</option>
+              {categories.map((cat, idx) => {
+                const label = typeof cat === "string" ? cat : cat?.name || "";
+                return (
+                  <option key={`${label}-${idx}`} value={label}>
+                    {label}
+                  </option>
+                );
+              })}
+            </select>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenCategoryModal}
+            className={uiBtnSecondary}
+          >
+            <PlusIcon className="w-4 h-4" />
+            Category
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Price</label>
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              value={values.price}
+              placeholder="0.00"
+              className={`${uiInputClass} tabular-nums`}
+              onChange={(e) => onChange({ ...values, price: e.target.value })}
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Barcode</label>
+            <input
+              value={values.barcode}
+              placeholder="Enter barcode"
+              className={`${uiInputClass} font-mono`}
+              onChange={(e) => onChange({ ...values, barcode: e.target.value })}
+            />
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Stock</label>
+            <input
+              type="number"
+              min="0"
+              value={values.stock}
+              placeholder="Quantity"
+              className={`${uiInputClass} tabular-nums`}
+              onChange={(e) => onChange({ ...values, stock: e.target.value })}
+            />
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Size</label>
+            <select
+              className={`${uiSelectClass} w-full`}
+              value={values.size}
+              onChange={(e) => onChange({ ...values, size: e.target.value })}
+            >
+              <option value="">Select Size (Optional)</option>
+              {SIZE_OPTIONS.map((sz) => (
+                <option key={sz} value={sz}>
+                  {sz}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">Department</label>
+            <select
+              className={`${uiSelectClass} w-full`}
+              value={values.department}
+              onChange={(e) => onChange({ ...values, department: e.target.value })}
+            >
+              <option value="">Select Department</option>
+              {DEPARTMENT_OPTIONS.map((dept) => (
+                <option key={dept} value={dept}>
+                  {dept}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <span className="block text-sm font-medium text-slate-700 mb-2">
+            Image (optional)
+          </span>
+          <div className="flex items-center gap-4">
+            {values.imagePreview ? (
+              <img
+                src={values.imagePreview}
+                alt="product preview"
+                className="h-20 w-20 rounded-xl object-cover border border-slate-200 shrink-0"
+              />
+            ) : (
+              <div className="h-20 w-20 bg-slate-50 rounded-xl flex items-center justify-center text-slate-400 border border-dashed border-slate-300 shrink-0">
+                <ImageIcon className="w-6 h-6" />
+              </div>
+            )}
+
+            <div className="flex flex-col gap-2">
+              <label className={`${uiBtnSecondary} cursor-pointer w-max h-9 px-3.5 text-xs`}>
+                <ImageIcon className="w-4 h-4 text-slate-400" />
+                Choose image
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (!file) return;
+                    const url = URL.createObjectURL(file);
+                    onChange({ ...values, imageFile: file, imagePreview: url });
+                  }}
+                />
+              </label>
+
+              {values.imagePreview && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    URL.revokeObjectURL(values.imagePreview);
+                    onChange({ ...values, imageFile: null, imagePreview: "" });
+                  }}
+                  className="text-xs font-medium text-rose-600 hover:underline w-max"
+                >
+                  Remove selected image
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      </div>
+    </Modal>
+  );
+}
 
 export default function Stock() {
   const [stock, setStock] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
-
   const [categories, setCategories] = useState([]);
 
   const [showAddModal, setShowAddModal] = useState(false);
-
-  // ✅ NEW
   const [showCategoryModal, setShowCategoryModal] = useState(false);
   const [newCategory, setNewCategory] = useState("");
-
-  // EDIT / VIEW MODAL
-  const [editModal, setEditModal] = useState(null); // product being edited
-  const [editForm, setEditForm] = useState({
-    name: "",
-    category: "",
-    price: "",
-    barcode: "",
-    stock: "",
-    size: "",
-    department: "",
-    imageFile: null,
-    imagePreview: "",
-  });
-
-  const [newProduct, setNewProduct] = useState({
-    name: "",
-    category: "",
-    price: "",
-    barcode: "",
-    stock: 1,
-    size: "",
-    department: "",
-    imageFile: null,
-    imagePreview: "",
-  });
+  const [newProduct, setNewProduct] = useState(EMPTY_PRODUCT);
 
   const [openActionMenuId, setOpenActionMenuId] = useState(null);
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("");
   const [departmentFilter, setDepartmentFilter] = useState("all");
   const [sizeFilter, setSizeFilter] = useState("all");
-  const [notification, setNotification] = useState(null);
+  const [stockFilter, setStockFilter] = useState("all");
+  const [toasts, setToasts] = useState([]);
+  const [confirmState, setConfirmState] = useState(null);
   const [categoryDropdownOpen, setCategoryDropdownOpen] = useState(false);
   const categoryDropdownRef = useRef(null);
+
+  const pushToast = (message, type = "success") => {
+    const id = `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    setToasts((prev) => [...prev, { id, message, type }]);
+    setTimeout(() => {
+      setToasts((prev) => prev.filter((t) => t.id !== id));
+    }, 3500);
+  };
 
   useEffect(() => {
     loadStock();
@@ -82,20 +300,17 @@ export default function Stock() {
 
   useEffect(() => {
     const handleClickOutside = (event) => {
-      if (
-        categoryDropdownRef.current &&
-        !categoryDropdownRef.current.contains(event.target)
-      ) {
+      if (categoryDropdownRef.current && !categoryDropdownRef.current.contains(event.target)) {
         setCategoryDropdownOpen(false);
       }
     };
-
     window.addEventListener("mousedown", handleClickOutside);
     return () => window.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
   const loadStock = async () => {
     setLoading(true);
+    setError("");
     try {
       const data = await api.get("/products");
       if (!data.success) throw new Error("Failed to load stock");
@@ -117,178 +332,85 @@ export default function Stock() {
   };
 
   const addProduct = async () => {
-    let { name, category, price, barcode } = newProduct;
-
-    if (!name || !category || !price || !barcode)
-      return alert("Fill all fields");
+    const { name, category, price, barcode } = newProduct;
+    if (!name || !category || !price || !barcode) {
+      pushToast("Please fill in name, category, price, and barcode.", "error");
+      return;
+    }
 
     const formData = new FormData();
-
     formData.append("name", name);
     formData.append("category", category);
     formData.append("price", price);
     formData.append("barcode", barcode);
     formData.append("stock", newProduct.stock);
-
-    // append image if provided
-    if (newProduct.imageFile) {
-      formData.append("image", newProduct.imageFile);
-    }
-
-    if (newProduct.size && newProduct.size.trim() !== "") {
-      formData.append("size", newProduct.size);
-    }
-
+    if (newProduct.imageFile) formData.append("image", newProduct.imageFile);
+    if (newProduct.size && newProduct.size.trim() !== "") formData.append("size", newProduct.size);
     formData.append("department", newProduct.department || "");
 
     try {
       const data = await api.post("/products", formData);
-
       if (data.success) {
-        setNotification({ type: "success", message: "Product added successfully!" });
-        setTimeout(() => setNotification(null), 3000);
+        pushToast("Product added successfully!", "success");
         setShowAddModal(false);
-        setNewProduct({
-          name: "",
-          category: "",
-          price: "",
-          barcode: "",
-          stock: 1,
-          size: "",
-          department: "",
-          imageFile: null,
-          imagePreview: "",
-        });
+        setNewProduct(EMPTY_PRODUCT);
         await loadStock();
         await loadCategories();
       } else {
-        alert("Error: " + (data.message || "Failed to add product"));
+        pushToast(data.message || "Failed to add product", "error");
       }
     } catch (err) {
-      alert("Server error: " + err.message);
-      console.error("Product add error:", err);
+      pushToast(err.message || "Server error", "error");
     }
   };
 
-  // ✅ NEW CATEGORY HANDLER
   const addCategory = async () => {
-    if (!newCategory.trim()) return alert("Enter category name");
+    if (!newCategory.trim()) {
+      pushToast("Enter a category name.", "error");
+      return;
+    }
 
     try {
       const data = await api.post("/categories", { name: newCategory });
-
       if (!data.success) {
-        return alert(data.message || "Failed to add category");
+        pushToast(data.message || "Failed to add category", "error");
+        return;
       }
 
       setNewCategory("");
       setShowCategoryModal(false);
       loadCategories();
+      pushToast("Category created.", "success");
 
-      // auto select new category
-      setNewProduct((prev) => ({
-        ...prev,
-        category: data.category.name,
-      }));
-      if (editModal) {
-        setEditForm((prev) => ({
-          ...prev,
-          category: data.category.name,
-        }));
-      }
+      setNewProduct((prev) => ({ ...prev, category: data.category.name }));
     } catch (err) {
       console.error(err);
-      alert("Failed to add category. Please try again.");
+      pushToast("Failed to add category. Please try again.", "error");
     }
   };
 
-  const deleteProduct = async (id) => {
-    if (!window.confirm("Delete this product?")) return;
-
+  const executeDeleteProduct = async (id) => {
     try {
       await api.del(`/products/${id}`);
+      setOpenActionMenuId(null);
+      pushToast("Product deleted.", "success");
+      loadStock();
     } catch (err) {
-      alert(err.message || "Could not delete this product");
-      return;
+      pushToast(err.message || "Could not delete this product", "error");
     }
-
-    setOpenActionMenuId(null);
-    loadStock();
+    setConfirmState(null);
   };
 
-  const openEdit = (product) => {
-    setEditModal(product);
-    setEditForm({
-      name: product.name || "",
-      category: product.category || "",
-      price: product.price ?? "",
-      barcode: product.barcode ?? "",
-      stock: product.stock ?? "",
-      size: product.size || "",
-      department: product.department || "",
-      imageFile: null,
-      imagePreview: "",
-    });
-    setOpenActionMenuId(null);
-  };
-
-  const closeEdit = () => {
-    setEditModal(null);
-    setEditForm({
-      name: "",
-      category: "",
-      price: "",
-      barcode: "",
-      stock: "",
-      size: "",
-      department: "",
-      imageFile: null,
-      imagePreview: "",
-    });
-  };
-
-  const saveProduct = async () => {
-    const { name, category, price, barcode } = editForm;
-    if (!name || !category || !price || !barcode)
-      return alert("Fill all fields");
-
-    const formData = new FormData();
-    formData.append("name", name);
-    formData.append("category", category);
-    formData.append("price", price);
-    formData.append("barcode", barcode);
-    formData.append("stock", editForm.stock);
-    formData.append("size", editForm.size || "");
-    formData.append("department", editForm.department || "");
-
-    if (editForm.imageFile) {
-      formData.append("image", editForm.imageFile);
-    }
-
+  const executeRemoveImage = async (productId) => {
     try {
-      const data = await api.put(`/products/${editModal.id}`, formData);
-
-      if (data.success) {
-        setNotification({ type: "success", message: "Product updated successfully!" });
-        setTimeout(() => setNotification(null), 3000);
-        closeEdit();
-        await loadStock();
-      } else {
-        alert("Error: " + (data.message || "Failed to update product"));
-      }
+      await api.put(`/products/${productId}/remove-image`);
+      setOpenActionMenuId(null);
+      pushToast("Product image removed.", "success");
+      loadStock();
     } catch (err) {
-      alert("Server error: " + err.message);
-      console.error("Product update error:", err);
+      pushToast(err.message || "Failed to remove image", "error");
     }
-  };
-
-  const removeEditImage = async () => {
-    if (!window.confirm("Remove image for this product?")) return;
-
-    await api.put(`/products/${editModal.id}/remove-image`);
-
-    setEditModal((prev) => ({ ...prev, image: "" }));
-    setEditForm((prev) => ({ ...prev, imageFile: null, imagePreview: "" }));
+    setConfirmState(null);
   };
 
   const departmentOptions = useMemo(
@@ -296,7 +418,10 @@ export default function Stock() {
     [stock]
   );
 
-  const normalizeSizeValue = (value) => String(value ?? "").trim();
+  const normalizeSizeValue = (value) => {
+    const s = String(value ?? "").trim();
+    return s && !["n/a", "na", "none", "null", "undefined", "-"].includes(s.toLowerCase()) ? s : "";
+  };
 
   const sizeOptions = useMemo(
     () =>
@@ -304,163 +429,130 @@ export default function Stock() {
         new Set(
           stock
             .map((item) => normalizeSizeValue(item.size))
-            .filter((size) => {
-              const normalized = size.toLowerCase();
-              return size && !["n/a", "na", "none", "null", "undefined", "-"].includes(normalized);
-            })
+            .filter(Boolean)
         )
       ).sort(),
     [stock]
   );
 
   const filteredStock = stock.filter((item) => {
+    if (stockFilter === "low" && !isLowStock(item)) return false;
+    if (stockFilter === "out" && !isOutOfStock(item)) return false;
     const query = search.toLowerCase();
     const itemSize = normalizeSizeValue(item.size);
-
     if (departmentFilter !== "all" && item.department !== departmentFilter) return false;
     if (sizeFilter !== "all" && itemSize.toLowerCase() !== String(sizeFilter).toLowerCase()) return false;
-    if (categoryFilter && item.category !== categoryFilter) {
-      return false;
-    }
-
+    if (categoryFilter && item.category !== categoryFilter) return false;
     return item.name?.toLowerCase().includes(query);
   });
 
-  const stats = useMemo(() => {
-    const total = stock.length;
-    const stockQty = (item) => Number(item.stock) || 0;
-    const lowStock = stock.filter((item) => {
-      const q = stockQty(item);
-      return q > 0 && q <= LOW_STOCK_THRESHOLD;
-    }).length;
-    const outOfStock = stock.filter((item) => stockQty(item) <= 0).length;
-    return { total, lowStock, outOfStock, categories: categories.length };
-  }, [stock, categories]);
-
-  const resetForm = () => {
-    setNewProduct({
-      name: "",
-      category: "",
-      price: "",
-      barcode: "",
-      stock: 1,
-      size: "",
-      department: "",
-      imageFile: null,
-      imagePreview: "",
-    });
-  };
+  const stats = useMemo(
+    () => ({
+      total: stock.length,
+      lowStock: stock.filter(isLowStock).length,
+      outOfStock: stock.filter(isOutOfStock).length,
+      categories: categories.length,
+    }),
+    [stock, categories]
+  );
 
   const stockBadge = (value) => {
     const q = Number(value) || 0;
-    if (q <= 0) {
-      return (
-        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-red-50 text-red-600 border border-red-100">
-          Out of Stock
-        </span>
-      );
-    }
-    if (q <= LOW_STOCK_THRESHOLD) {
-      return (
-        <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 text-amber-600 border border-amber-100">
-          Low · {q}
-        </span>
-      );
-    }
-    return (
-      <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-600 border border-emerald-100">
-        {q} in stock
-      </span>
-    );
+    if (q <= 0) return <StatusBadge tone="rose">Out of Stock</StatusBadge>;
+    if (q <= LOW_STOCK_THRESHOLD) return <StatusBadge tone="amber">Low &middot; {q}</StatusBadge>;
+    return <StatusBadge tone="emerald">{q} in stock</StatusBadge>;
   };
 
-  if (loading)
+  if (loading) {
     return (
-      <div className="h-screen w-screen bg-gray-50 flex justify-center items-center">
-        <div className="flex flex-col items-center gap-4">
-          <div className="h-10 w-10 rounded-full border-4 border-blue-200 border-t-blue-600 animate-spin" />
-          <p className="text-sm font-medium text-gray-500">Loading inventory...</p>
-        </div>
-      </div>
+      <Layout title="Inventory Management">
+        <LoadingState label="Loading inventory..." />
+      </Layout>
     );
-  if (error)
+  }
+
+  if (error) {
     return (
-      <div className="h-screen w-screen bg-gray-50 flex justify-center items-center">
-        <div className="text-center">
-          <div className="flex justify-center mb-4">
-            <AlertTriangleIcon className="w-10 h-10 text-red-500" />
-          </div>
-          <p className="text-lg font-semibold text-red-600">{error}</p>
+      <Layout title="Inventory Management">
+        <div className="p-4 sm:p-6">
+          <ErrorState title="Unable to load inventory" message={error} onRetry={loadStock} />
         </div>
-      </div>
+      </Layout>
     );
+  }
 
   return (
     <Layout title="Inventory Management">
-      {/* Notification toast */}
-      {notification && (
-        <div className="fixed top-4 right-4 z-50">
-          <div className="px-4 py-3 rounded-lg shadow-md bg-white text-gray-800 border-l-4 border-emerald-500 max-w-sm flex items-center gap-2">
-            <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            {notification.message}
-          </div>
-        </div>
-      )}
+      <ToastStack
+        items={toasts}
+        onDismiss={(id) => setToasts((prev) => prev.filter((t) => t.id !== id))}
+      />
 
-      <div className="p-4 md:p-6 space-y-4">
+      <div className="p-4 sm:p-6 space-y-5 max-w-[1600px] mx-auto">
+        <PageHeader
+          title="Inventory"
+          subtitle="Manage products, pricing, categories, and stock levels"
+          actions={
+            <button
+              type="button"
+              onClick={() => setShowAddModal(true)}
+              className={uiBtnPrimary}
+            >
+              <PlusIcon className="w-4 h-4" />
+              Add Product
+            </button>
+          }
+        />
+
         {/* STATS */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 flex items-center gap-4">
-            <div className="h-11 w-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
-              <BoxIcon className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Products</p>
-              <p className="text-xl font-bold text-gray-900">{stats.total}</p>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 flex items-center gap-4">
-            <div className="h-11 w-11 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center shrink-0">
-              <AlertTriangleIcon className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Low Stock</p>
-              <p className="text-xl font-bold text-gray-900">{stats.lowStock}</p>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 flex items-center gap-4">
-            <div className="h-11 w-11 rounded-xl bg-red-50 text-red-600 flex items-center justify-center shrink-0">
-              <PackageIcon className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Out of Stock</p>
-              <p className="text-xl font-bold text-gray-900">{stats.outOfStock}</p>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 flex items-center gap-4">
-            <div className="h-11 w-11 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center shrink-0">
-              <FolderIcon className="w-5 h-5" />
-            </div>
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-gray-500 uppercase tracking-wide">Categories</p>
-              <p className="text-xl font-bold text-gray-900">{stats.categories}</p>
-            </div>
-          </div>
+          <StatCard
+            label="Products"
+            value={stats.total.toLocaleString()}
+            icon={BoxIcon}
+            tone="blue"
+            active={stockFilter === "all"}
+            onClick={() => setStockFilter("all")}
+          />
+          <StatCard
+            label="Low Stock"
+            value={stats.lowStock.toLocaleString()}
+            icon={AlertTriangleIcon}
+            tone="amber"
+            active={stockFilter === "low"}
+            onClick={() => setStockFilter("low")}
+          />
+          <StatCard
+            label="Out of Stock"
+            value={stats.outOfStock.toLocaleString()}
+            icon={PackageIcon}
+            tone="rose"
+            active={stockFilter === "out"}
+            onClick={() => setStockFilter("out")}
+          />
+          <StatCard label="Categories" value={stats.categories.toLocaleString()} icon={FolderIcon} tone="indigo" />
         </div>
 
         {/* TOOLBAR */}
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 p-4 flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2.5 pl-3 pr-2 h-11 flex-1 min-w-[220px] rounded-xl border border-gray-300 bg-gray-50 text-sm focus-within:ring-2 focus-within:ring-blue-500/30 focus-within:border-blue-500 transition">
-            <SearchIcon className="w-4 h-4 text-gray-400 shrink-0" />
+        <Card className="p-4 flex flex-wrap items-center gap-3">
+          <div className="relative flex-1 min-w-[220px]">
+            <SearchIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               placeholder="Search product..."
-              className="flex-1 h-full bg-transparent border-none outline-none text-gray-700 placeholder:text-gray-400"
+              className="w-full h-10 pl-10 pr-9 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
             />
+            {search && (
+              <button
+                type="button"
+                onClick={() => setSearch("")}
+                aria-label="Clear search"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                <XIcon className="w-4 h-4" />
+              </button>
+            )}
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
@@ -468,21 +560,25 @@ export default function Stock() {
               <button
                 type="button"
                 onClick={() => setCategoryDropdownOpen((prev) => !prev)}
-                className="h-11 px-4 rounded-xl border border-gray-300 bg-white text-gray-700 shadow-sm hover:border-blue-300 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-all duration-200 cursor-pointer flex items-center gap-2 min-w-[160px] whitespace-nowrap text-sm"
+                className="h-10 px-3.5 rounded-xl border border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition flex items-center justify-between gap-2 min-w-[160px] text-sm font-medium"
               >
                 <span className="truncate">{categoryFilter || "All Categories"}</span>
-                <ChevronDownIcon className="w-4 h-4 text-gray-500 shrink-0" />
+                <ChevronDownIcon className="w-4 h-4 text-slate-400 shrink-0" />
               </button>
 
               {categoryDropdownOpen && (
-                <div className="absolute left-0 z-20 mt-2 w-56 overflow-hidden rounded-xl border border-gray-200 bg-white shadow-lg">
+                <div className="absolute left-0 z-20 mt-2 w-56 overflow-hidden rounded-xl border border-slate-200 bg-white shadow-xl p-1">
                   <button
                     type="button"
                     onClick={() => {
                       setCategoryFilter("");
                       setCategoryDropdownOpen(false);
                     }}
-                    className="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-600 hover:text-white transition"
+                    className={`w-full text-left px-3 py-2 rounded-lg text-sm transition ${
+                      categoryFilter === ""
+                        ? "bg-blue-50 text-blue-700 font-semibold"
+                        : "text-slate-700 hover:bg-slate-50"
+                    }`}
                   >
                     All Categories
                   </button>
@@ -496,7 +592,11 @@ export default function Stock() {
                           setCategoryFilter(label);
                           setCategoryDropdownOpen(false);
                         }}
-                        className="w-full text-left px-4 py-2.5 text-sm text-gray-700 hover:bg-blue-600 hover:text-white transition"
+                        className={`w-full text-left px-3 py-2 rounded-lg text-sm transition ${
+                          categoryFilter === label
+                            ? "bg-blue-50 text-blue-700 font-semibold"
+                            : "text-slate-700 hover:bg-slate-50"
+                        }`}
                       >
                         {label}
                       </button>
@@ -509,7 +609,7 @@ export default function Stock() {
             <select
               value={departmentFilter}
               onChange={(e) => setDepartmentFilter(e.target.value)}
-              className="h-11 px-4 rounded-xl border border-gray-300 bg-white text-gray-700 shadow-sm hover:border-blue-300 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-all duration-200 text-sm cursor-pointer"
+              className={uiSelectClass}
             >
               <option value="all">All Departments</option>
               {departmentOptions.map((dept) => (
@@ -522,7 +622,7 @@ export default function Stock() {
             <select
               value={sizeFilter}
               onChange={(e) => setSizeFilter(e.target.value)}
-              className="h-11 px-4 rounded-xl border border-gray-300 bg-white text-gray-700 shadow-sm hover:border-blue-300 hover:bg-blue-50 focus:outline-none focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 transition-all duration-200 text-sm cursor-pointer"
+              className={uiSelectClass}
             >
               <option value="all">All Sizes</option>
               {sizeOptions.map((size) => (
@@ -532,675 +632,243 @@ export default function Stock() {
               ))}
             </select>
           </div>
-
-          <button
-            onClick={() => setShowAddModal(true)}
-            className="h-11 px-5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition flex items-center justify-center gap-2 whitespace-nowrap shadow-sm text-sm font-medium"
-          >
-            <PlusIcon className="w-4 h-4" />
-            Add Product
-          </button>
-        </div>
+        </Card>
 
         {/* TABLE */}
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-          <table className="min-w-full">
-            <thead>
-              <tr className="bg-gray-50 border-b border-gray-200">
-                <th className="p-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Image</th>
-                <th className="p-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Product</th>
-                <th className="p-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Category</th>
-                <th className="p-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Department</th>
-                <th className="p-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Barcode</th>
-                <th className="p-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Price</th>
-                <th className="p-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide">Stock</th>
-                <th className="p-3"></th>
-              </tr>
-            </thead>
+        <Card className="overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="min-w-full">
+              <thead>
+                <tr className="bg-slate-50/80 border-b border-slate-200">
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Image
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Product
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Category
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Department
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Barcode
+                  </th>
+                  <th className="px-4 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Price
+                  </th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Stock
+                  </th>
+                  <th className="px-4 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider">
+                    Actions
+                  </th>
+                </tr>
+              </thead>
 
-            <tbody>
-              {filteredStock.map((item) => (
-                <tr key={item.id} className="border-t border-gray-100 hover:bg-gray-50 transition-colors">
-                  <td className="p-3">
-                    {item.image ? (
-                      <img
-                        src={assetUrl(item.image)}
-                        alt={item.name}
-                        className="h-11 w-11 rounded-xl object-cover border border-gray-100"
-                      />
-                    ) : (
-                      <div className="h-11 w-11 bg-gray-100 rounded-xl flex items-center justify-center text-gray-400 border border-gray-100">
-                        <BoxIcon className="w-5 h-5" />
-                      </div>
-                    )}
-                  </td>
+              <tbody className="divide-y divide-slate-100">
+                {filteredStock.map((item) => (
+                  <tr key={item.id} className="hover:bg-slate-50/80 transition">
+                    <td className="px-4 py-3">
+                      {item.image ? (
+                        <img
+                          src={assetUrl(item.image)}
+                          alt={item.name}
+                          className="h-11 w-11 rounded-xl object-cover border border-slate-200/80"
+                        />
+                      ) : (
+                        <div className="h-11 w-11 bg-slate-100 rounded-xl flex items-center justify-center text-slate-400 border border-slate-200/60">
+                          <BoxIcon className="w-5 h-5" />
+                        </div>
+                      )}
+                    </td>
 
-                  <td className="p-3">
-                    <div className="font-medium text-gray-900">{item.name}</div>
-                    {item.size ? (
-                      <div className="text-xs text-gray-500 mt-0.5">Size: {item.size}</div>
-                    ) : null}
-                  </td>
-                  <td className="p-3">
-                    <span className="inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-600">
-                      {item.category || "-"}
-                    </span>
-                  </td>
-                  <td className="p-3 text-sm text-gray-500">{item.department || "-"}</td>
-                  <td className="p-3 text-sm font-mono text-gray-500">{item.barcode}</td>
-                  <td className="p-3 font-semibold text-blue-600">₱{item.price}</td>
-                  <td className="p-3">{stockBadge(item.stock)}</td>
+                    <td className="px-4 py-3">
+                      <div className="font-semibold text-slate-900 text-sm">{item.name}</div>
+                      {normalizeSizeValue(item.size) ? (
+                        <div className="text-xs text-slate-400 mt-0.5">Size: {normalizeSizeValue(item.size)}</div>
+                      ) : null}
+                    </td>
 
-                  <td className="p-3 relative">
-                    <div className="flex items-center justify-end gap-1">
+                    <td className="px-4 py-3">
+                      <StatusBadge tone="slate">{item.category || "—"}</StatusBadge>
+                    </td>
+
+                    <td className="px-4 py-3 text-sm text-slate-600">{item.department || "—"}</td>
+                    <td className="px-4 py-3 text-xs font-mono text-slate-500">{item.barcode}</td>
+                    <td className="px-4 py-3 text-right font-bold text-slate-900 text-sm tabular-nums whitespace-nowrap">
+                      {formatCurrency(item.price)}
+                    </td>
+                    <td className="px-4 py-3 whitespace-nowrap">{stockBadge(item.stock)}</td>
+
+                    <td className="px-4 py-3 relative text-right whitespace-nowrap">
                       <button
-                        onClick={() => openEdit(item)}
-                        title="View / Edit product"
-                        className="h-8 px-2.5 flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white text-xs font-medium text-gray-600 hover:bg-blue-600 hover:text-white hover:border-blue-600 transition"
-                      >
-                        <PencilIcon className="w-3.5 h-3.5" />
-                        Edit
-                      </button>
-
-                      <button
+                        type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          setOpenActionMenuId(
-                            openActionMenuId === item.id ? null : item.id
-                          );
+                          setOpenActionMenuId(openActionMenuId === item.id ? null : item.id);
                         }}
-                        title="More actions"
-                        className="h-8 w-8 flex items-center justify-center rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-700 transition"
+                        title="Actions"
+                        aria-label="Product actions"
+                        className="h-8 w-8 inline-flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition"
                       >
                         <DotsVerticalIcon className="w-4 h-4" />
                       </button>
-                    </div>
 
-                    {openActionMenuId === item.id && (
-                      <div className="action-menu absolute right-0 mt-1 bg-white shadow-xl rounded-xl overflow-hidden w-52 border border-gray-100 z-50 py-1">
-                        <div
-                          onClick={() => openEdit(item)}
-                          className="flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 cursor-pointer"
-                        >
-                          <PencilIcon className="w-4 h-4 text-gray-400" />
-                          View / Edit
-                        </div>
+                      {openActionMenuId === item.id && (
+                        <div className="action-menu absolute right-4 mt-1 bg-white shadow-xl rounded-xl overflow-hidden w-52 border border-slate-200 z-50 py-1 text-left">
+                          <label className="flex items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50 cursor-pointer">
+                            <ImageIcon className="w-4 h-4 text-slate-400" />
+                            Upload Image
+                            <input
+                              type="file"
+                              className="hidden"
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                if (!file) return;
+                                const fd = new FormData();
+                                fd.append("image", file);
+                                await api.put(`/products/${item.id}/update-image`, fd);
+                                setOpenActionMenuId(null);
+                                pushToast("Image updated.", "success");
+                                loadStock();
+                              }}
+                            />
+                          </label>
 
-                        <label className="flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 cursor-pointer">
-                          <ImageIcon className="w-4 h-4 text-gray-400" />
-                          Upload Image
-                          <input
-                            type="file"
-                            className="hidden"
-                            onChange={async (e) => {
-                              const file = e.target.files[0];
-                              if (!file) return;
+                          {item.image && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setConfirmState({ type: "removeImage", id: item.id })
+                              }
+                              className="w-full flex items-center gap-2 px-4 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                            >
+                              <TrashIcon className="w-4 h-4 text-slate-400" />
+                              Remove Image
+                            </button>
+                          )}
 
-                              const fd = new FormData();
-                              fd.append("image", file);
-
-                              await api.put(`/products/${item.id}/update-image`, fd);
-
-                              setOpenActionMenuId(null);
-                              loadStock();
-                            }}
-                          />
-                        </label>
-
-                        {item.image && (
-                          <div
-                            onClick={async () => {
-                              if (!window.confirm("Remove image for this product?")) return;
-
-                              await api.put(`/products/${item.id}/remove-image`);
-
-                              setOpenActionMenuId(null);
-                              loadStock();
-                            }}
-                            className="flex items-center gap-2 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 cursor-pointer"
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setConfirmState({ type: "delete", id: item.id, name: item.name })
+                            }
+                            className="w-full flex items-center gap-2 px-4 py-2 text-sm text-rose-600 hover:bg-rose-50 border-t border-slate-100 mt-1"
                           >
-                            <TrashIcon className="w-4 h-4 text-gray-400" />
-                            Remove Image
-                          </div>
-                        )}
-
-                        <div
-                          onClick={() => deleteProduct(item.id)}
-                          className="flex items-center gap-2 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 cursor-pointer border-t border-gray-100 mt-1"
-                        >
-                          <TrashIcon className="w-4 h-4" />
-                          Delete Product
+                            <TrashIcon className="w-4 h-4" />
+                            Delete Product
+                          </button>
                         </div>
-                      </div>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
 
           {filteredStock.length === 0 && (
-            <div className="flex flex-col items-center justify-center py-16 gap-3">
-              <BoxIcon className="w-10 h-10 text-gray-300" />
-              <p className="text-sm text-gray-500">No products match your filters.</p>
-            </div>
+            <EmptyState
+              icon={BoxIcon}
+              title={
+                stockFilter === "low"
+                  ? "No low stock items"
+                  : stockFilter === "out"
+                    ? "No out of stock items"
+                    : "No products match your filters"
+              }
+              description={
+                stockFilter === "all"
+                  ? "Try adjusting your search query or category filter."
+                  : "Try clearing other filters or view all products."
+              }
+              action={
+                stockFilter !== "all" ? (
+                  <button
+                    type="button"
+                    onClick={() => setStockFilter("all")}
+                    className={uiBtnSecondary}
+                  >
+                    Show all products
+                  </button>
+                ) : null
+              }
+            />
           )}
-        </div>
+        </Card>
       </div>
 
       {/* ADD PRODUCT MODAL */}
-      {showAddModal && (
-        <div className="fixed inset-0 bg-black/40 flex justify-center items-start sm:items-center z-50 px-4 py-8 overflow-y-auto">
-          <div className="bg-white rounded-2xl p-6 w-full max-w-2xl shadow-2xl max-h-[calc(100vh-4rem)] overflow-y-auto">
-            <div className="flex items-start justify-between mb-6">
-              <div className="flex items-center gap-3">
-                <div className="h-11 w-11 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-                  <PlusIcon className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-semibold text-gray-900">Add Product</h2>
-                  <p className="text-sm text-gray-500">
-                    Add a new inventory item with category, pricing, and stock details.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowAddModal(false);
-                  resetForm();
-                }}
-                className="h-9 w-9 flex items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition"
-              >
-                <XIcon className="w-5 h-5" />
-              </button>
-            </div>
+      <AddProductModal
+        open={showAddModal}
+        values={newProduct}
+        categories={categories}
+        onChange={setNewProduct}
+        onOpenCategoryModal={() => setShowCategoryModal(true)}
+        onClose={() => {
+          setShowAddModal(false);
+          setNewProduct(EMPTY_PRODUCT);
+        }}
+        onSubmit={addProduct}
+      />
 
-            <div className="grid gap-4">
-              <div className="space-y-2">
-                <label className="space-y-2">
-                  <span className="text-sm font-medium text-gray-700">Product Name</span>
-                  <input
-                    value={newProduct.name}
-                    placeholder="Enter product name"
-                    className="w-full border border-gray-300 px-4 py-2.5 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none transition"
-                    onChange={(e) =>
-                      setNewProduct({ ...newProduct, name: e.target.value })
-                    }
-                  />
-                </label>
-              </div>
+      {/* CATEGORY MODAL */}
+      <Modal
+        open={showCategoryModal}
+        onClose={() => setShowCategoryModal(false)}
+        title="Add Category"
+        icon={FolderIcon}
+        iconTone="indigo"
+        size="sm"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setShowCategoryModal(false)}
+              className={uiBtnSecondary}
+            >
+              Cancel
+            </button>
+            <button type="button" onClick={addCategory} className={uiBtnPrimary}>
+              Save Category
+            </button>
+          </>
+        }
+      >
+        <input
+          placeholder="Category name"
+          value={newCategory}
+          onChange={(e) => setNewCategory(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") addCategory();
+          }}
+          className={uiInputClass}
+        />
+      </Modal>
 
-              <div className="grid gap-2 md:grid-cols-[1fr_auto] md:items-end">
-                <label className="space-y-2 md:col-span-1">
-                  <span className="text-sm font-medium text-gray-700">Category</span>
-                  <select
-                    className="w-full border border-gray-300 px-4 py-2.5 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none transition"
-                    value={newProduct.category}
-                    onChange={(e) =>
-                      setNewProduct({ ...newProduct, category: e.target.value })
-                    }
-                  >
-                    <option value="">Select Category</option>
-                    {categories.map((cat, idx) => {
-                      const label = typeof cat === "string" ? cat : cat?.name || "";
-                      return (
-                        <option key={`${label}-${idx}`} value={label}>
-                          {label}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </label>
-
-                <button
-                  type="button"
-                  onClick={() => setShowCategoryModal(true)}
-                  className="h-11 w-full md:w-auto px-5 bg-gray-100 border border-gray-200 rounded-xl text-gray-700 hover:bg-gray-200 transition text-sm font-medium flex items-center justify-center gap-2"
-                >
-                  <PlusIcon className="w-4 h-4" />
-                  Category
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <label className="space-y-2">
-                  <span className="text-sm font-medium text-gray-700">Price</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={newProduct.price}
-                    placeholder="0.00"
-                    className="w-full border border-gray-300 px-4 py-2.5 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none transition"
-                    onChange={(e) =>
-                      setNewProduct({ ...newProduct, price: e.target.value })
-                    }
-                  />
-                </label>
-
-                <label className="space-y-2">
-                  <span className="text-sm font-medium text-gray-700">Barcode</span>
-                  <input
-                    value={newProduct.barcode}
-                    placeholder="Enter barcode"
-                    className="w-full border border-gray-300 px-4 py-2.5 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none transition"
-                    onChange={(e) =>
-                      setNewProduct({ ...newProduct, barcode: e.target.value })
-                    }
-                  />
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:items-end">
-                <label className="space-y-2">
-                  <span className="text-sm font-medium text-gray-700">Stock</span>
-                  <input
-                    type="number"
-                    min="0"
-                    value={newProduct.stock}
-                    placeholder="Quantity"
-                    className="w-full border border-gray-300 px-4 py-2.5 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none transition appearance-none"
-                    onChange={(e) =>
-                      setNewProduct({ ...newProduct, stock: e.target.value })
-                    }
-                  />
-                </label>
-
-                <label className="space-y-2">
-                  <span className="text-sm font-medium text-gray-700">Size</span>
-                  <select
-                    className="w-full border border-gray-300 px-4 py-2.5 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none transition appearance-none"
-                    value={newProduct.size}
-                    onChange={(e) =>
-                      setNewProduct({ ...newProduct, size: e.target.value })
-                    }
-                  >
-                    <option value="">Select Size (Optional)</option>
-                    <option value="XS">XS</option>
-                    <option value="#20">#20</option>
-                    <option value="Small">Small</option>
-                    <option value="Medium">Medium</option>
-                    <option value="Large">Large</option>
-                    <option value="XL">XL</option>
-                    <option value="2XL">2XL</option>
-                    <option value="3XL">3XL</option>
-                    <option value="4XL">4XL</option>
-                  </select>
-                </label>
-
-                <div className="grid grid-cols-1 gap-4">
-                  <label className="space-y-2">
-                    <span className="text-sm font-medium text-gray-700">Department</span>
-                    <select
-                      className="w-full border border-gray-300 px-4 py-2.5 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none transition appearance-none"
-                      value={newProduct.department}
-                      onChange={(e) =>
-                        setNewProduct({ ...newProduct, department: e.target.value })
-                      }
-                    >
-                      <option value="">Select Department</option>
-                      <option value="BSIT">BSIT</option>
-                      <option value="SHTM">SHTM</option>
-                      <option value="ARFIEN">ARFIEN</option>
-                      <option value="SSLATE">SSLATE</option>
-                    </select>
-                  </label>
-                </div>
-              </div>
-
-              <label className="space-y-2 mt-2">
-                <span className="text-sm font-medium text-gray-700">Image (optional)</span>
-                <div className="flex items-center gap-3">
-                  {newProduct.imagePreview ? (
-                    <img
-                      src={newProduct.imagePreview}
-                      alt="preview"
-                      className="h-20 w-20 rounded-xl object-cover border border-gray-200"
-                    />
-                  ) : (
-                    <div className="h-20 w-20 bg-gray-100 rounded-xl flex items-center justify-center text-gray-400 border border-dashed border-gray-300">
-                      <ImageIcon className="w-6 h-6" />
-                    </div>
-                  )}
-
-                  <div className="flex flex-col ml-2 gap-2">
-                    <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-gray-300 text-sm text-gray-700 hover:bg-gray-50 cursor-pointer transition w-max">
-                      <ImageIcon className="w-4 h-4 text-gray-400" />
-                      Choose image
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          const url = URL.createObjectURL(file);
-                          setNewProduct((prev) => ({
-                            ...prev,
-                            imageFile: file,
-                            imagePreview: url,
-                          }));
-                        }}
-                      />
-                    </label>
-
-                    {newProduct.imagePreview && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          URL.revokeObjectURL(newProduct.imagePreview);
-                          setNewProduct((prev) => ({
-                            ...prev,
-                            imageFile: null,
-                            imagePreview: "",
-                          }));
-                        }}
-                        className="text-sm text-red-600 hover:underline w-max"
-                      >
-                        Remove image
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </label>
-
-              <div className="flex justify-end gap-3 mt-4">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setShowAddModal(false);
-                    resetForm();
-                  }}
-                  className="px-5 py-2.5 border border-gray-300 rounded-xl text-gray-700 hover:bg-gray-50 transition text-sm font-medium"
-                >
-                  Cancel
-                </button>
-
-                <button
-                  type="button"
-                  onClick={addProduct}
-                  className="px-6 py-2.5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition shadow-sm text-sm font-medium"
-                >
-                  Add Product
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* VIEW / EDIT PRODUCT MODAL */}
-      {editModal && (
-        <div className="fixed inset-0 bg-black/40 flex justify-center items-start sm:items-center z-50 px-4 py-8 overflow-y-auto">
-          <div className="bg-white rounded-2xl p-6 w-full max-w-2xl shadow-2xl max-h-[calc(100vh-4rem)] overflow-y-auto">
-            <div className="flex items-start justify-between mb-6">
-              <div className="flex items-center gap-3">
-                <div className="h-11 w-11 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center">
-                  <PencilIcon className="w-5 h-5" />
-                </div>
-                <div>
-                  <h2 className="text-xl font-semibold text-gray-900">Edit Product</h2>
-                  <p className="text-sm text-gray-500">
-                    View and update product details.
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={closeEdit}
-                className="h-9 w-9 flex items-center justify-center rounded-lg text-gray-400 hover:bg-gray-100 hover:text-gray-600 transition"
-              >
-                <XIcon className="w-5 h-5" />
-              </button>
-            </div>
-
-            <div className="grid gap-4">
-              <div className="space-y-2">
-                <label className="space-y-2">
-                  <span className="text-sm font-medium text-gray-700">Product Name</span>
-                  <input
-                    value={editForm.name}
-                    placeholder="Enter product name"
-                    className="w-full border border-gray-300 px-4 py-2.5 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none transition"
-                    onChange={(e) =>
-                      setEditForm({ ...editForm, name: e.target.value })
-                    }
-                  />
-                </label>
-              </div>
-
-              <div className="grid gap-2 md:grid-cols-[1fr_auto] md:items-end">
-                <label className="space-y-2 md:col-span-1">
-                  <span className="text-sm font-medium text-gray-700">Category</span>
-                  <select
-                    className="w-full border border-gray-300 px-4 py-2.5 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none transition"
-                    value={editForm.category}
-                    onChange={(e) =>
-                      setEditForm({ ...editForm, category: e.target.value })
-                    }
-                  >
-                    <option value="">Select Category</option>
-                    {categories.map((cat, idx) => {
-                      const label = typeof cat === "string" ? cat : cat?.name || "";
-                      return (
-                        <option key={`${label}-${idx}`} value={label}>
-                          {label}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </label>
-
-                <button
-                  type="button"
-                  onClick={() => setShowCategoryModal(true)}
-                  className="h-11 w-full md:w-auto px-5 bg-gray-100 border border-gray-200 rounded-xl text-gray-700 hover:bg-gray-200 transition text-sm font-medium flex items-center justify-center gap-2"
-                >
-                  <PlusIcon className="w-4 h-4" />
-                  Category
-                </button>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-                <label className="space-y-2">
-                  <span className="text-sm font-medium text-gray-700">Price</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={editForm.price}
-                    placeholder="0.00"
-                    className="w-full border border-gray-300 px-4 py-2.5 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none transition"
-                    onChange={(e) =>
-                      setEditForm({ ...editForm, price: e.target.value })
-                    }
-                  />
-                </label>
-
-                <label className="space-y-2">
-                  <span className="text-sm font-medium text-gray-700">Barcode</span>
-                  <input
-                    value={editForm.barcode}
-                    placeholder="Enter barcode"
-                    className="w-full border border-gray-300 px-4 py-2.5 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none transition"
-                    onChange={(e) =>
-                      setEditForm({ ...editForm, barcode: e.target.value })
-                    }
-                  />
-                </label>
-              </div>
-
-              <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:items-end">
-                <label className="space-y-2">
-                  <span className="text-sm font-medium text-gray-700">Stock</span>
-                  <input
-                    type="number"
-                    min="0"
-                    value={editForm.stock}
-                    placeholder="Quantity"
-                    className="w-full border border-gray-300 px-4 py-2.5 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none transition appearance-none"
-                    onChange={(e) =>
-                      setEditForm({ ...editForm, stock: e.target.value })
-                    }
-                  />
-                </label>
-
-                <label className="space-y-2">
-                  <span className="text-sm font-medium text-gray-700">Size</span>
-                  <select
-                    className="w-full border border-gray-300 px-4 py-2.5 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none transition appearance-none"
-                    value={editForm.size}
-                    onChange={(e) =>
-                      setEditForm({ ...editForm, size: e.target.value })
-                    }
-                  >
-                    <option value="">No Size</option>
-                    <option value="XS">XS</option>
-                    <option value="#20">#20</option>
-                    <option value="Small">Small</option>
-                    <option value="Medium">Medium</option>
-                    <option value="Large">Large</option>
-                    <option value="XL">XL</option>
-                    <option value="2XL">2XL</option>
-                    <option value="3XL">3XL</option>
-                    <option value="4XL">4XL</option>
-                  </select>
-                </label>
-
-                <div className="grid grid-cols-1 gap-4">
-                  <label className="space-y-2">
-                    <span className="text-sm font-medium text-gray-700">Department</span>
-                    <select
-                      className="w-full border border-gray-300 px-4 py-2.5 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none transition appearance-none"
-                      value={editForm.department}
-                      onChange={(e) =>
-                        setEditForm({ ...editForm, department: e.target.value })
-                      }
-                    >
-                      <option value="">Select Department</option>
-                      <option value="BSIT">BSIT</option>
-                      <option value="SHTM">SHTM</option>
-                      <option value="ARFIEN">ARFIEN</option>
-                      <option value="SSLATE">SSLATE</option>
-                    </select>
-                  </label>
-                </div>
-              </div>
-
-              <label className="space-y-2 mt-2">
-                <span className="text-sm font-medium text-gray-700">Image</span>
-                <div className="flex items-center gap-3">
-                  {editForm.imagePreview || editModal.image ? (
-                    <img
-                      src={
-                        editForm.imagePreview || assetUrl(editModal.image)
-                      }
-                      alt="product"
-                      className="h-20 w-20 rounded-xl object-cover border border-gray-200"
-                    />
-                  ) : (
-                    <div className="h-20 w-20 bg-gray-100 rounded-xl flex items-center justify-center text-gray-400 border border-dashed border-gray-300">
-                      <ImageIcon className="w-6 h-6" />
-                    </div>
-                  )}
-
-                  <div className="flex flex-col ml-2 gap-2">
-                    <label className="inline-flex items-center gap-2 px-4 py-2 rounded-xl border border-gray-300 text-sm text-gray-700 hover:bg-gray-50 cursor-pointer transition w-max">
-                      <ImageIcon className="w-4 h-4 text-gray-400" />
-                      Replace image
-                      <input
-                        type="file"
-                        accept="image/*"
-                        className="hidden"
-                        onChange={(e) => {
-                          const file = e.target.files?.[0];
-                          if (!file) return;
-                          const url = URL.createObjectURL(file);
-                          setEditForm((prev) => ({
-                            ...prev,
-                            imageFile: file,
-                            imagePreview: url,
-                          }));
-                        }}
-                      />
-                    </label>
-
-                    {editModal.image && (
-                      <button
-                        type="button"
-                        onClick={removeEditImage}
-                        className="inline-flex items-center gap-2 text-sm text-red-600 hover:underline w-max"
-                      >
-                        <TrashIcon className="w-4 h-4" />
-                        Remove image
-                      </button>
-                    )}
-                  </div>
-                </div>
-              </label>
-
-              <div className="flex justify-end gap-3 mt-4">
-                <button
-                  type="button"
-                  onClick={closeEdit}
-                  className="px-5 py-2.5 border border-gray-300 rounded-xl text-gray-700 hover:bg-gray-50 transition text-sm font-medium"
-                >
-                  Cancel
-                </button>
-
-                <button
-                  type="button"
-                  onClick={saveProduct}
-                  className="px-6 py-2.5 bg-blue-600 text-white rounded-xl hover:bg-blue-700 transition shadow-sm text-sm font-medium"
-                >
-                  Save Changes
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ✅ CATEGORY MODAL OVERLAY */}
-      {showCategoryModal && (
-        <div className="fixed inset-0 bg-black/40 flex justify-center items-center z-50 px-4">
-          <div className="bg-white rounded-2xl p-6 w-full max-w-sm shadow-2xl">
-            <div className="flex items-center gap-3 mb-5">
-              <div className="h-10 w-10 rounded-xl bg-violet-50 text-violet-600 flex items-center justify-center">
-                <FolderIcon className="w-5 h-5" />
-              </div>
-              <h2 className="text-lg font-semibold text-gray-900">Add Category</h2>
-            </div>
-
-            <input
-              placeholder="Category name"
-              value={newCategory}
-              onChange={(e) => setNewCategory(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") addCategory();
-              }}
-              className="w-full border border-gray-300 px-4 py-2.5 rounded-xl text-sm focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none transition"
-            />
-
-            <div className="flex justify-end gap-3 mt-5">
-              <button
-                onClick={() => setShowCategoryModal(false)}
-                className="px-4 py-2.5 border border-gray-300 rounded-xl text-gray-700 hover:bg-gray-50 transition text-sm font-medium"
-              >
-                Cancel
-              </button>
-
-              <button
-                onClick={addCategory}
-                className="bg-blue-600 text-white px-6 py-2.5 rounded-xl hover:bg-blue-700 transition shadow-sm text-sm font-medium"
-              >
-                Save
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* CONFIRMATION DIALOG */}
+      <ConfirmDialog
+        open={Boolean(confirmState)}
+        onClose={() => setConfirmState(null)}
+        onConfirm={() => {
+          if (!confirmState) return;
+          if (confirmState.type === "delete") {
+            executeDeleteProduct(confirmState.id);
+          } else if (confirmState.type === "removeImage") {
+            executeRemoveImage(confirmState.id);
+          }
+        }}
+        title={confirmState?.type === "delete" ? "Delete Product" : "Remove Image"}
+        message={
+          confirmState?.type === "delete"
+            ? `Are you sure you want to delete "${confirmState.name}"? This action cannot be undone.`
+            : "Remove the current image for this product?"
+        }
+        confirmLabel={confirmState?.type === "delete" ? "Delete" : "Remove"}
+        tone="danger"
+      />
     </Layout>
   );
 }

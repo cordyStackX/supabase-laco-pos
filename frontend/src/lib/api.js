@@ -83,7 +83,20 @@ async function request(path, { method = "GET", body, headers = {}, signal, raw =
   }
 
   if (raw) {
-    if (!response.ok) throw new ApiError("Request failed", response.status, null);
+    if (!response.ok) {
+      let message = `Request failed (${response.status})`;
+      try {
+        const text = await response.text();
+        try {
+          const json = JSON.parse(text);
+          if (json?.message) message = json.message;
+          else if (json?.error) message = json.error;
+        } catch {
+          if (text && text.length < 200) message = text;
+        }
+      } catch {}
+      throw new ApiError(message, response.status, null);
+    }
     return response;
   }
 

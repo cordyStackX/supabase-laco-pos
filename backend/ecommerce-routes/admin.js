@@ -253,34 +253,46 @@ router.get('/orders', async (req, res) => {
 
     const [orders] = await promisePool.query(query, params);
 
-    const formattedOrders = await Promise.all(
-      orders.map(async (order) => {
-        const [items] = await promisePool.query(
-          'SELECT * FROM ecom_order_items WHERE order_id = ?',
-          [order.id]
-        );
-        return {
-          _id: order.id,
-          totalAmount: parseFloat(order.total_amount),
-          status: order.status,
-          pickupCode: order.pickup_code || null,
-          customerInfo: {
-            fullName: order.customer_full_name,
-            email: order.customer_email,
-            contactNumber: order.customer_contact,
-          },
-          referenceNumber: order.reference_number,
-          paymentMethod: order.payment_method,
-          receiptImage: order.receipt_image,
-          items: items.map((i) => ({
-            name: i.product_name,
-            quantity: i.quantity,
-            price: parseFloat(i.price),
-          })),
-          createdAt: order.created_at,
-        };
-      })
+    if (orders.length === 0) {
+      return res.json({ orders: [] });
+    }
+
+    const [allItems] = await promisePool.query(
+      'SELECT * FROM ecom_order_items WHERE order_id IN (?)',
+      [orders.map((order) => order.id)]
     );
+
+    const itemsByOrderId = new Map();
+    for (const item of allItems) {
+      if (!itemsByOrderId.has(item.order_id)) {
+        itemsByOrderId.set(item.order_id, []);
+      }
+      itemsByOrderId.get(item.order_id).push(item);
+    }
+
+    const formattedOrders = orders.map((order) => {
+      const items = itemsByOrderId.get(order.id) || [];
+      return {
+        _id: order.id,
+        totalAmount: parseFloat(order.total_amount),
+        status: order.status,
+        pickupCode: order.pickup_code || null,
+        customerInfo: {
+          fullName: order.customer_full_name,
+          email: order.customer_email,
+          contactNumber: order.customer_contact,
+        },
+        referenceNumber: order.reference_number,
+        paymentMethod: order.payment_method,
+        receiptImage: order.receipt_image,
+        items: items.map((i) => ({
+          name: i.product_name,
+          quantity: i.quantity,
+          price: parseFloat(i.price),
+        })),
+        createdAt: order.created_at,
+      };
+    });
 
     res.json({ orders: formattedOrders });
   } catch (error) {

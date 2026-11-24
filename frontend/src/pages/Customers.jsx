@@ -2,18 +2,43 @@ import React, { useEffect, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import Layout from "./Layout";
 import { api } from "../lib/api";
+import {
+  EyeIcon,
+  SearchIcon,
+  ShoppingBagIcon,
+  UsersIcon,
+  WalletIcon,
+  XIcon,
+} from "../components/Icons";
+import {
+  Card,
+  EmptyState,
+  LoadingState,
+  Modal,
+  PageHeader,
+  Pagination,
+  StatCard,
+  StatusBadge,
+} from "../components/ui/Primitives";
 
 const STATUS_CONFIG = {
-  pending_payment: { label: "Pending Payment", color: "bg-yellow-100 text-yellow-800 border-yellow-300" },
-  verified: { label: "Payment Verified", color: "bg-blue-100 text-blue-800 border-blue-300" },
-  preparing: { label: "Preparing", color: "bg-orange-100 text-orange-800 border-orange-300" },
-  ready_for_pickup: { label: "Ready for Pickup", color: "bg-green-100 text-green-800 border-green-300" },
-  completed: { label: "Completed", color: "bg-gray-100 text-gray-700 border-gray-300" },
-  rejected: { label: "Rejected", color: "bg-red-100 text-red-800 border-red-300" },
+  pending_payment: { label: "Pending Payment", tone: "amber" },
+  verified: { label: "Payment Verified", tone: "blue" },
+  preparing: { label: "Preparing", tone: "orange" },
+  ready_for_pickup: { label: "Ready for Pickup", tone: "emerald" },
+  completed: { label: "Completed", tone: "slate" },
+  rejected: { label: "Rejected", tone: "rose" },
 };
+
+const formatCurrency = (value) =>
+  `₱${Number(value || 0).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 
 export default function Customers() {
   const [customers, setCustomers] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
   const [selectedCustomer, setSelectedCustomer] = useState(null);
   const [customerOrders, setCustomerOrders] = useState([]);
@@ -30,16 +55,25 @@ export default function Customers() {
     try {
       const data = await api.get("/orders/customers");
       if (data.success) setCustomers(data.customers);
-    } catch (err) { console.error(err); }
+    } catch (err) {
+      console.error(err);
+    } finally {
+      setLoading(false);
+    }
   };
 
-  useEffect(() => { loadCustomers(); }, []);
+  useEffect(() => {
+    loadCustomers();
+  }, []);
 
   const filtered = useMemo(() => {
     if (!search) return customers;
     const s = search.toLowerCase();
     return customers.filter(
-      (c) => c.name?.toLowerCase().includes(s) || c.email?.toLowerCase().includes(s) || c.contact?.includes(s)
+      (c) =>
+        c.name?.toLowerCase().includes(s) ||
+        c.email?.toLowerCase().includes(s) ||
+        c.contact?.includes(s)
     );
   }, [customers, search]);
 
@@ -49,7 +83,8 @@ export default function Customers() {
     return filtered.slice(start, start + itemsPerPage);
   }, [filtered, currentPage]);
 
-  const formatDate = (d) => new Date(d).toLocaleDateString("en-US", { dateStyle: "medium" });
+  const formatDate = (d) =>
+    new Date(d).toLocaleDateString("en-US", { dateStyle: "medium" });
 
   const displayName = (c) => {
     const raw = (c.name || c.full_name || "").trim();
@@ -71,89 +106,159 @@ export default function Customers() {
       if (profileData.success) setSelectedCustomer(profileData.customer);
       if (ordersData.success) setCustomerOrders(ordersData.orders);
       setShowProfile(true);
-    } catch (err) { console.error(err); }
+    } catch (err) {
+      console.error(err);
+    }
   };
+
+  const totalOrders = customers.reduce((sum, c) => sum + (c.total_orders || 0), 0);
+  const totalRevenue = customers.reduce((sum, c) => sum + Number(c.total_purchases || 0), 0);
+
+  if (loading) {
+    return (
+      <Layout title="Customers">
+        <LoadingState label="Loading customer directory..." />
+      </Layout>
+    );
+  }
 
   return (
     <Layout title="Customers">
+      <div className="p-4 sm:p-6 space-y-5 max-w-[1600px] mx-auto">
+        <PageHeader
+          title="Customers"
+          subtitle="Registered storefront buyers and their order activity"
+        />
 
-      <div className="flex-1 p-6 overflow-y-auto space-y-4">
-        {/* SEARCH */}
-        <div className="flex items-center gap-3">
-          <input
-            type="text"
-            placeholder="Search by name, email, or contact..."
-            className="flex-1 border border-gray-300 rounded-lg px-4 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-            value={search}
-            onChange={(e) => { setSearch(e.target.value); setCurrentPage(1); }}
+        {/* SUMMARY CARDS */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+          <StatCard
+            label="Total Customers"
+            value={customers.length.toLocaleString()}
+            icon={UsersIcon}
+            tone="blue"
+          />
+          <StatCard
+            label="Total Orders"
+            value={totalOrders.toLocaleString()}
+            icon={ShoppingBagIcon}
+            tone="indigo"
+          />
+          <StatCard
+            label="Total Revenue"
+            value={formatCurrency(totalRevenue)}
+            icon={WalletIcon}
+            tone="emerald"
+            valueClass="text-emerald-600"
           />
         </div>
 
-        {/* SUMMARY CARDS */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <div className="bg-white p-4 rounded-2xl shadow-sm">
-            <p className="text-sm text-gray-500">Total Customers</p>
-            <p className="text-2xl font-bold text-gray-800">{customers.length}</p>
+        {/* SEARCH */}
+        <Card className="p-4">
+          <div className="relative">
+            <SearchIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              placeholder="Search by name, email, or contact..."
+              className="w-full h-10 pl-10 pr-9 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setCurrentPage(1);
+              }}
+            />
+            {search && (
+              <button
+                type="button"
+                onClick={() => {
+                  setSearch("");
+                  setCurrentPage(1);
+                }}
+                aria-label="Clear search"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+              >
+                <XIcon className="w-4 h-4" />
+              </button>
+            )}
           </div>
-          <div className="bg-white p-4 rounded-2xl shadow-sm">
-            <p className="text-sm text-gray-500">Total Orders</p>
-            <p className="text-2xl font-bold text-blue-600">{customers.reduce((sum, c) => sum + (c.total_orders || 0), 0)}</p>
-          </div>
-          <div className="bg-white p-4 rounded-2xl shadow-sm">
-            <p className="text-sm text-gray-500">Total Revenue</p>
-            <p className="text-2xl font-bold text-green-600">₱{customers.reduce((sum, c) => sum + Number(c.total_purchases || 0), 0).toFixed(2)}</p>
-          </div>
-        </div>
+        </Card>
 
         {/* CUSTOMERS TABLE */}
-        <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
+        <Card className="overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
-                <tr className="bg-gray-50 border-b border-gray-200">
-                  <th className="text-left px-4 py-3 font-semibold text-gray-600">Customer</th>
-                  <th className="text-left px-4 py-3 font-semibold text-gray-600">Email</th>
-                  <th className="text-left px-4 py-3 font-semibold text-gray-600">Contact</th>
-                  <th className="text-center px-4 py-3 font-semibold text-gray-600">Orders</th>
-                  <th className="text-right px-4 py-3 font-semibold text-gray-600">Total Purchases</th>
-                  <th className="text-left px-4 py-3 font-semibold text-gray-600">Registered</th>
-                  <th className="text-center px-4 py-3 font-semibold text-gray-600">Actions</th>
+                <tr className="bg-slate-50/80 border-b border-slate-200">
+                  <th className="text-left px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Customer
+                  </th>
+                  <th className="text-left px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Email
+                  </th>
+                  <th className="text-left px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Contact
+                  </th>
+                  <th className="text-center px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Orders
+                  </th>
+                  <th className="text-right px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Total Purchases
+                  </th>
+                  <th className="text-left px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Registered
+                  </th>
+                  <th className="text-right px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                    Actions
+                  </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-slate-100">
                 {paginated.length === 0 ? (
                   <tr>
-                    <td colSpan={7} className="text-center py-12 text-gray-400">
-                      <div className="flex flex-col items-center gap-2">
-                        <span className="text-4xl">👤</span>
-                        <p className="text-lg font-medium">No customers found</p>
-                        <p className="text-sm">Registered customers will appear here</p>
-                      </div>
+                    <td colSpan={7}>
+                      <EmptyState
+                        icon={UsersIcon}
+                        title="No customers found"
+                        description="Registered customers will appear here."
+                      />
                     </td>
                   </tr>
                 ) : (
                   paginated.map((customer) => (
-                    <tr key={customer.id} className="border-b border-gray-100 hover:bg-gray-50 transition">
-                      <td className="px-4 py-3">
+                    <tr key={customer.id} className="hover:bg-slate-50/80 transition">
+                      <td className="px-5 py-3.5">
                         <div className="flex items-center gap-3">
-                          <div className="w-9 h-9 rounded-full bg-blue-100 flex items-center justify-center text-blue-700 font-bold text-sm shrink-0">
+                          <div className="w-9 h-9 rounded-full bg-blue-50 ring-1 ring-inset ring-blue-600/15 flex items-center justify-center text-blue-700 font-bold text-xs shrink-0">
                             {initial(customer)}
                           </div>
-                          <span className="font-medium text-gray-800">{displayName(customer)}</span>
+                          <span className="font-semibold text-slate-900">
+                            {displayName(customer)}
+                          </span>
                         </div>
                       </td>
-                      <td className="px-4 py-3 text-gray-600">{customer.email || "—"}</td>
-                      <td className="px-4 py-3 text-gray-600">{customer.contact || "—"}</td>
-                      <td className="px-4 py-3 text-center">
-                        <span className="inline-flex items-center justify-center min-w-[24px] px-2 py-0.5 rounded-full bg-blue-100 text-blue-700 text-xs font-semibold">
-                          {customer.total_orders || 0}
-                        </span>
+                      <td className="px-5 py-3.5 text-slate-600">{customer.email || "—"}</td>
+                      <td className="px-5 py-3.5 text-slate-600 tabular-nums">
+                        {customer.contact || "—"}
                       </td>
-                      <td className="px-4 py-3 text-right font-bold text-green-600">₱{Number(customer.total_purchases || 0).toFixed(2)}</td>
-                      <td className="px-4 py-3 text-gray-500 text-xs">{formatDate(customer.created_at)}</td>
-                      <td className="px-4 py-3 text-center">
-                        <button onClick={() => viewCustomerProfile(customer.id)} className="px-3 py-1 text-xs font-medium text-blue-600 hover:bg-blue-50 rounded transition">
-                          View Profile
+                      <td className="px-5 py-3.5 text-center">
+                        <StatusBadge tone="blue" className="tabular-nums">
+                          {customer.total_orders || 0}
+                        </StatusBadge>
+                      </td>
+                      <td className="px-5 py-3.5 text-right font-bold text-emerald-600 tabular-nums">
+                        {formatCurrency(customer.total_purchases)}
+                      </td>
+                      <td className="px-5 py-3.5 text-slate-500 text-xs whitespace-nowrap">
+                        {formatDate(customer.created_at)}
+                      </td>
+                      <td className="px-5 py-3.5 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => viewCustomerProfile(customer.id)}
+                          className="inline-flex items-center gap-1 h-8 px-3 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700 hover:bg-slate-50 hover:text-blue-600 transition"
+                        >
+                          <EyeIcon className="w-3.5 h-3.5" />
+                          Profile
                         </button>
                       </td>
                     </tr>
@@ -163,94 +268,105 @@ export default function Customers() {
             </table>
           </div>
 
-          {totalPages > 1 && (
-            <div className="flex justify-center items-center gap-2 py-3 border-t border-gray-100">
-              <button onClick={() => setCurrentPage((p) => Math.max(p - 1, 1))} disabled={currentPage === 1} className="px-3 py-1 text-sm border rounded disabled:opacity-50 hover:bg-gray-50">Prev</button>
-              {Array.from({ length: Math.min(totalPages, 7) }, (_, i) => {
-                let page;
-                if (totalPages <= 7) page = i + 1;
-                else if (currentPage <= 4) page = i + 1;
-                else if (currentPage >= totalPages - 3) page = totalPages - 6 + i;
-                else page = currentPage - 3 + i;
-                if (page < 1 || page > totalPages) return null;
-                return (
-                  <button key={page} onClick={() => setCurrentPage(page)} className={`min-w-[32px] px-3 py-1 text-sm border rounded transition ${currentPage === page ? "bg-blue-600 text-white border-blue-600" : "hover:bg-gray-50"}`}>
-                    {page}
-                  </button>
-                );
-              })}
-              <button onClick={() => setCurrentPage((p) => Math.min(p + 1, totalPages))} disabled={currentPage === totalPages} className="px-3 py-1 text-sm border rounded disabled:opacity-50 hover:bg-gray-50">Next</button>
-            </div>
-          )}
-        </div>
+          <Pagination
+            currentPage={currentPage}
+            totalPages={totalPages}
+            totalItems={filtered.length}
+            itemsPerPage={itemsPerPage}
+            onPageChange={setCurrentPage}
+          />
+        </Card>
       </div>
 
       {/* CUSTOMER PROFILE MODAL */}
-      {showProfile && selectedCustomer && (
-        <div className="fixed inset-0 bg-black/50 flex justify-center items-center z-50 p-4" onClick={() => setShowProfile(false)}>
-          <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto shadow-2xl" onClick={(e) => e.stopPropagation()}>
-            <div className="p-6">
-              <div className="flex justify-between items-start mb-6">
-                <div className="flex items-center gap-4">
-                  <div className="w-14 h-14 rounded-full bg-blue-100 flex items-center justify-center text-blue-700 font-bold text-xl">
-                    {initial(selectedCustomer)}
-                  </div>
-                  <div>
-                    <h2 className="text-xl font-bold text-gray-900">{displayName(selectedCustomer)}</h2>
-                    <p className="text-sm text-gray-500">{selectedCustomer.email || "No email"}</p>
-                  </div>
-                </div>
-                <button onClick={() => setShowProfile(false)} className="text-gray-400 hover:text-gray-600 text-2xl">×</button>
+      <Modal
+        open={Boolean(showProfile && selectedCustomer)}
+        onClose={() => setShowProfile(false)}
+        title={selectedCustomer ? displayName(selectedCustomer) : ""}
+        subtitle={selectedCustomer ? selectedCustomer.email || "No email" : ""}
+        size="lg"
+      >
+        {selectedCustomer && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+              <div className="bg-slate-50/80 border border-slate-200/70 rounded-xl p-3 text-center">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                  Contact
+                </p>
+                <p className="font-semibold text-slate-800 text-sm mt-1 tabular-nums">
+                  {selectedCustomer.contact || "—"}
+                </p>
               </div>
-
-              {/* Info Grid */}
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-6">
-                <div className="bg-gray-50 rounded-xl p-3 text-center">
-                  <p className="text-xs text-gray-500">Contact</p>
-                  <p className="font-semibold text-gray-800">{selectedCustomer.contact || "—"}</p>
-                </div>
-                <div className="bg-gray-50 rounded-xl p-3 text-center">
-                  <p className="text-xs text-gray-500">Total Orders</p>
-                  <p className="font-semibold text-blue-600">{selectedCustomer.total_orders || 0}</p>
-                </div>
-                <div className="bg-gray-50 rounded-xl p-3 text-center">
-                  <p className="text-xs text-gray-500">Total Spent</p>
-                  <p className="font-semibold text-green-600">₱{Number(selectedCustomer.total_purchases || 0).toFixed(2)}</p>
-                </div>
-                <div className="bg-gray-50 rounded-xl p-3 text-center">
-                  <p className="text-xs text-gray-500">Member Since</p>
-                  <p className="font-semibold text-gray-800">{formatDate(selectedCustomer.created_at)}</p>
-                </div>
+              <div className="bg-slate-50/80 border border-slate-200/70 rounded-xl p-3 text-center">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                  Total Orders
+                </p>
+                <p className="font-bold text-blue-600 text-sm mt-1 tabular-nums">
+                  {selectedCustomer.total_orders || 0}
+                </p>
               </div>
+              <div className="bg-slate-50/80 border border-slate-200/70 rounded-xl p-3 text-center">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                  Total Spent
+                </p>
+                <p className="font-bold text-emerald-600 text-sm mt-1 tabular-nums">
+                  {formatCurrency(selectedCustomer.total_purchases)}
+                </p>
+              </div>
+              <div className="bg-slate-50/80 border border-slate-200/70 rounded-xl p-3 text-center">
+                <p className="text-[11px] font-medium uppercase tracking-wider text-slate-400">
+                  Member Since
+                </p>
+                <p className="font-semibold text-slate-800 text-sm mt-1">
+                  {formatDate(selectedCustomer.created_at)}
+                </p>
+              </div>
+            </div>
 
-              {/* Order History */}
-              <h3 className="text-lg font-semibold text-gray-800 mb-3">Order History</h3>
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900 mb-3">Order History</h3>
               {customerOrders.length === 0 ? (
-                <p className="text-sm text-gray-500 py-4 text-center">No orders yet</p>
+                <EmptyState title="No orders yet" className="py-6" />
               ) : (
-                <div className="space-y-3">
-                  {customerOrders.map((order) => (
-                    <div key={order.id} className="border border-gray-200 rounded-xl p-4 hover:shadow-sm transition">
-                      <div className="flex justify-between items-start">
+                <div className="space-y-2.5">
+                  {customerOrders.map((order) => {
+                    const statusCfg = STATUS_CONFIG[order.order_status] || {
+                      label: order.order_status,
+                      tone: "slate",
+                    };
+                    return (
+                      <div
+                        key={order.id}
+                        className="border border-slate-200/80 rounded-xl p-4 hover:bg-slate-50/60 transition flex justify-between items-start gap-3"
+                      >
                         <div>
-                          <p className="font-mono font-semibold text-blue-700">{order.order_number}</p>
-                          <p className="text-xs text-gray-500 mt-1">{new Date(order.created_at).toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" })}</p>
+                          <p className="font-mono font-semibold text-blue-700 text-sm">
+                            {order.order_number}
+                          </p>
+                          <p className="text-xs text-slate-400 mt-1">
+                            {new Date(order.created_at).toLocaleString("en-US", {
+                              dateStyle: "medium",
+                              timeStyle: "short",
+                            })}
+                          </p>
                         </div>
                         <div className="text-right">
-                          <p className="font-bold text-gray-800">₱{Number(order.total_amount).toFixed(2)}</p>
-                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold border mt-1 ${STATUS_CONFIG[order.order_status]?.color}`}>
-                            {STATUS_CONFIG[order.order_status]?.label}
-                          </span>
+                          <p className="font-bold text-slate-900 text-sm tabular-nums">
+                            {formatCurrency(order.total_amount)}
+                          </p>
+                          <StatusBadge tone={statusCfg.tone} className="mt-1">
+                            {statusCfg.label}
+                          </StatusBadge>
                         </div>
                       </div>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
           </div>
-        </div>
-      )}
+        )}
+      </Modal>
     </Layout>
   );
 }

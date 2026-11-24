@@ -15,6 +15,12 @@ const { createImageUpload, discardTemporaryUpload, removeUpload, saveUpload } = 
 
 const upload = createImageUpload({ multer, destination: UPLOADS_DIR });
 
+const EMPTY_SIZE_VALUES = new Set(["n/a", "na", "none", "null", "undefined", "-"]);
+const cleanSize = (val) => {
+  const s = typeof val === "string" ? val.trim() : val == null ? "" : String(val).trim();
+  return s && !EMPTY_SIZE_VALUES.has(s.toLowerCase()) ? s : null;
+};
+
 // Every route below requires a valid staff token. Public access ends here.
 router.use(authenticateStaff);
 
@@ -27,7 +33,7 @@ router.get("/", handle(async (req, res) => {
   const products = results.map((p) => ({
     ...p,
     barcode: String(p.barcode),
-    size: p.size || null,
+    size: cleanSize(p.size),
   }));
 
   res.json({ success: true, products });
@@ -48,7 +54,7 @@ router.get("/barcode/:barcode", handle(async (req, res) => {
   const product = results[0];
   res.json({
     success: true,
-    product: { ...product, barcode: String(product.barcode), size: product.size || null },
+    product: { ...product, barcode: String(product.barcode), size: cleanSize(product.size) },
   });
 }));
 
@@ -95,11 +101,11 @@ router.post("/restock", requireAdmin, handle(async (req, res) => {
 // -------------------------
 // ADD new product
 // -------------------------
-router.post("/", uploadLimiter, upload.single("image"), handle(async (req, res) => {
+router.post("/", upload.single("image"), uploadLimiter, handle(async (req, res) => {
   const name = req.body?.name?.trim();
   const category = req.body?.category?.trim();
   const barcode = req.body?.barcode?.toString().trim();
-  const size = req.body?.size?.trim() ? req.body.size.trim() : null;
+  const size = cleanSize(req.body?.size);
   const department = req.body?.department || "";
   const price = Number(req.body?.price);
   const stock = Number(req.body?.stock ?? 0);
@@ -138,12 +144,12 @@ router.post("/", uploadLimiter, upload.single("image"), handle(async (req, res) 
 // -------------------------
 // UPDATE product
 // -------------------------
-router.put("/:id", uploadLimiter, upload.single("image"), handle(async (req, res) => {
+router.put("/:id", upload.single("image"), uploadLimiter, handle(async (req, res) => {
   const id = Number(req.params.id);
   const name = req.body?.name?.trim();
   const category = req.body?.category?.trim();
   const barcode = req.body?.barcode?.toString().trim();
-  const size = req.body?.size?.trim() ? req.body.size.trim() : null;
+  const size = cleanSize(req.body?.size);
   const department = req.body?.department || "";
   const price = Number(req.body?.price);
   const stock = Number(req.body?.stock ?? 0);
@@ -223,7 +229,7 @@ router.put("/:id/add-stock", requireAdmin, handle(async (req, res) => {
   res.json({ success: true, message: "Stock added" });
 }));
 
-router.put("/:id/update-image", uploadLimiter, upload.single("image"), handle(async (req, res) => {
+router.put("/:id/update-image", upload.single("image"), uploadLimiter, handle(async (req, res) => {
   if (!req.file) return res.status(400).json({ success: false, message: "No image uploaded" });
 
   const [rows] = await promisePool.query("SELECT image FROM products WHERE id = ?", [Number(req.params.id)]);

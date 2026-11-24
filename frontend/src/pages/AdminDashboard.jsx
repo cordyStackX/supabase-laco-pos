@@ -3,21 +3,107 @@ import { useNavigate, Link } from "react-router-dom";
 import Layout from "./Layout";
 import { api, getToken } from "../lib/api";
 import {
-  ShoppingBagIcon, WalletIcon, PackageIcon, TagsIcon,
-  AlertTriangleIcon, UsersIcon, ReceiptIcon, ClockIcon,
+  ShoppingBagIcon,
+  WalletIcon,
+  PackageIcon,
+  TagsIcon,
+  AlertTriangleIcon,
+  UsersIcon,
+  ReceiptIcon,
+  ClockIcon,
+  ChartIcon,
+  ArrowRightIcon,
 } from "../components/Icons";
+import DonutBreakdown, { DONUT_PALETTE } from "../components/sales/DonutBreakdown";
+import { Card, EmptyState, LoadingState, PageHeader, StatCard, StatusBadge } from "../components/ui/Primitives";
 import {
-  BarChart, Bar, PieChart, Pie, Cell,
-  XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
+  BarChart,
+  Bar,
+  XAxis,
+  YAxis,
+  CartesianGrid,
+  Tooltip,
+  ResponsiveContainer,
 } from "recharts";
 
-const PIE_COLORS = ["#6366f1", "#ec4899", "#eab308", "#14b8a6", "#8b5cf6", "#f59e0b", "#10b981", "#64748b"];
+const CHART_TOOLTIP_STYLE = {
+  borderRadius: 12,
+  border: "1px solid #e2e8f0",
+  boxShadow: "0 10px 25px rgba(15, 23, 42, 0.08)",
+  fontSize: 13,
+  padding: "8px 12px",
+};
+
+const STATUS_MAP = {
+  pending_payment: { label: "Pending Payment", tone: "amber" },
+  verified: { label: "Verified", tone: "blue" },
+  preparing: { label: "Preparing", tone: "orange" },
+  ready_for_pickup: { label: "Ready for Pickup", tone: "emerald" },
+  completed: { label: "Completed", tone: "slate" },
+  rejected: { label: "Rejected", tone: "rose" },
+  cancelled: { label: "Cancelled", tone: "slate" },
+};
+
+const formatCurrency = (value) =>
+  `₱${Number(value || 0).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+
+const formatAxisCurrency = (value) => {
+  const num = Number(value || 0);
+  if (Math.abs(num) >= 1_000_000) {
+    const m = num / 1_000_000;
+    return `₱${Number.isInteger(m) ? m : m.toFixed(1)}M`;
+  }
+  if (Math.abs(num) >= 1_000) {
+    const k = num / 1_000;
+    return `₱${Number.isInteger(k) ? k : k.toFixed(1)}k`;
+  }
+  return `₱${num}`;
+};
+
+function DailySalesTooltip({ active, payload, label }) {
+  if (!active || !payload?.length) return null;
+  const row = payload[0]?.payload;
+  const revenue = Number(payload[0]?.value || 0);
+  const orders = Number(row?.orders || 0);
+  const formattedDate = label
+    ? new Date(label).toLocaleDateString("en-US", { dateStyle: "medium" })
+    : "";
+
+  return (
+    <div className="rounded-xl border border-slate-200/90 bg-white/95 backdrop-blur-md px-3.5 py-2.5 shadow-xl shadow-slate-900/10 min-w-[165px]">
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 mb-1.5">
+        {formattedDate}
+      </p>
+      <div className="flex items-center justify-between gap-4">
+        <span className="flex items-center gap-1.5 text-xs font-medium text-slate-600">
+          <span className="h-2 w-2 rounded-full bg-blue-600" />
+          Revenue
+        </span>
+        <span className="text-sm font-bold text-slate-900 tabular-nums">
+          {formatCurrency(revenue)}
+        </span>
+      </div>
+      {orders > 0 && (
+        <div className="flex items-center justify-between gap-4 mt-1 pt-1 border-t border-slate-100">
+          <span className="text-[11px] text-slate-400">Receipts</span>
+          <span className="text-xs font-semibold text-slate-700 tabular-nums">
+            {orders.toLocaleString()}
+          </span>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function AdminDashboard() {
   const [stats, setStats] = useState(null);
   const [notifications, setNotifications] = useState([]);
   const [dailySales, setDailySales] = useState([]);
   const [bestSellers, setBestSellers] = useState([]);
+  const [hoveredBestSeller, setHoveredBestSeller] = useState(null);
   const [sales, setSales] = useState([]);
   const [orderSummary, setOrderSummary] = useState(null);
   const [recentOrders, setRecentOrders] = useState([]);
@@ -29,13 +115,19 @@ export default function AdminDashboard() {
     if (!getToken()) navigate("/");
   }, [navigate]);
 
-  const formatCurrency = (value) => `₱${Number(value || 0).toFixed(2)}`;
-
   const loadDashboardData = async () => {
     setLoading(true);
     setError("");
 
-    const [statsRes, notificationsRes, dailySalesRes, bestSellersRes, salesRes, summaryRes, recentOrdersRes] = await Promise.allSettled([
+    const [
+      statsRes,
+      notificationsRes,
+      dailySalesRes,
+      bestSellersRes,
+      salesRes,
+      summaryRes,
+      recentOrdersRes,
+    ] = await Promise.allSettled([
       api.get("/orders/dashboard-stats"),
       api.get("/orders/notifications"),
       (async () => {
@@ -52,18 +144,32 @@ export default function AdminDashboard() {
       api.get("/orders/orders"),
     ]);
 
-    const failed = [statsRes, notificationsRes, dailySalesRes, bestSellersRes, salesRes, summaryRes, recentOrdersRes].filter((res) => res.status === "rejected");
+    const failed = [
+      statsRes,
+      notificationsRes,
+      dailySalesRes,
+      bestSellersRes,
+      salesRes,
+      summaryRes,
+      recentOrdersRes,
+    ].filter((res) => res.status === "rejected");
     if (failed.length > 0) {
       setError("Some dashboard data could not be loaded. Please refresh the page.");
     }
 
     if (statsRes.status === "fulfilled" && statsRes.value?.success) setStats(statsRes.value.stats);
-    if (notificationsRes.status === "fulfilled" && notificationsRes.value?.success) setNotifications(notificationsRes.value.notifications || []);
-    if (dailySalesRes.status === "fulfilled" && dailySalesRes.value?.success) setDailySales(dailySalesRes.value.data || []);
-    if (bestSellersRes.status === "fulfilled" && bestSellersRes.value?.success) setBestSellers(bestSellersRes.value.data || []);
-    if (salesRes.status === "fulfilled" && salesRes.value?.success) setSales(salesRes.value.sales || []);
-    if (summaryRes.status === "fulfilled" && summaryRes.value?.success) setOrderSummary(summaryRes.value.summary);
-    if (recentOrdersRes.status === "fulfilled" && recentOrdersRes.value?.success) setRecentOrders((recentOrdersRes.value.orders || []).slice(0, 5));
+    if (notificationsRes.status === "fulfilled" && notificationsRes.value?.success)
+      setNotifications(notificationsRes.value.notifications || []);
+    if (dailySalesRes.status === "fulfilled" && dailySalesRes.value?.success)
+      setDailySales(dailySalesRes.value.data || []);
+    if (bestSellersRes.status === "fulfilled" && bestSellersRes.value?.success)
+      setBestSellers(bestSellersRes.value.data || []);
+    if (salesRes.status === "fulfilled" && salesRes.value?.success)
+      setSales(salesRes.value.sales || []);
+    if (summaryRes.status === "fulfilled" && summaryRes.value?.success)
+      setOrderSummary(summaryRes.value.summary);
+    if (recentOrdersRes.status === "fulfilled" && recentOrdersRes.value?.success)
+      setRecentOrders((recentOrdersRes.value.orders || []).slice(0, 5));
 
     setLoading(false);
   };
@@ -78,16 +184,16 @@ export default function AdminDashboard() {
     sales
       .filter((sale) => sale.product_id != null && Number(sale.product_deleted) === 0)
       .forEach((sale) => {
-      const date = new Date(sale.created_at);
-      if (Number.isNaN(date.getTime())) return;
+        const date = new Date(sale.created_at);
+        if (Number.isNaN(date.getTime())) return;
 
-      const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
-      const productName = sale.product_name || "Unknown item";
-      const quantity = Number(sale.quantity) || 0;
+        const monthKey = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+        const productName = sale.product_name || "Unknown item";
+        const quantity = Number(sale.quantity) || 0;
 
-      if (!months[monthKey]) months[monthKey] = { monthKey, items: {} };
-      months[monthKey].items[productName] = (months[monthKey].items[productName] || 0) + quantity;
-    });
+        if (!months[monthKey]) months[monthKey] = { monthKey, items: {} };
+        months[monthKey].items[productName] = (months[monthKey].items[productName] || 0) + quantity;
+      });
 
     return Object.values(months)
       .map((month) => ({
@@ -100,254 +206,484 @@ export default function AdminDashboard() {
       .sort((a, b) => b.monthKey.localeCompare(a.monthKey));
   }, [sales]);
 
+  const bestSellerBreakdown = useMemo(() => {
+    const totals = {};
+    bestSellers.forEach((b) => {
+      const name = b.product_name || "Unknown";
+      const sold = Number(b.total_sold) || 0;
+      if (sold > 0) totals[name] = (totals[name] || 0) + sold;
+    });
+    const sorted = Object.entries(totals)
+      .map(([name, value]) => ({ name, value }))
+      .sort((a, b) => b.value - a.value);
+    const totalSold = sorted.reduce((sum, item) => sum + item.value, 0);
+    return sorted.map((item, idx) => ({
+      ...item,
+      color: DONUT_PALETTE[idx % DONUT_PALETTE.length],
+      share: totalSold > 0 ? (item.value / totalSold) * 100 : 0,
+    }));
+  }, [bestSellers]);
+
   const formatPatternMonth = (monthKey) => {
     const [year, month] = monthKey.split("-").map(Number);
-    return new Date(year, month - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" });
+    return new Date(year, month - 1, 1).toLocaleDateString("en-US", {
+      month: "long",
+      year: "numeric",
+    });
   };
 
-  const getStatusConfig = (status) => {
-    const map = {
-      pending_payment: { label: "Pending Payment", color: "bg-yellow-100 text-yellow-800" },
-      verified: { label: "Verified", color: "bg-blue-100 text-blue-800" },
-      preparing: { label: "Preparing", color: "bg-orange-100 text-orange-800" },
-      ready_for_pickup: { label: "Ready for Pickup", color: "bg-green-100 text-green-800" },
-      completed: { label: "Completed", color: "bg-gray-100 text-gray-700" },
-      rejected: { label: "Rejected", color: "bg-red-100 text-red-800" },
-      cancelled: { label: "Cancelled", color: "bg-gray-100 text-gray-400" },
-    };
-    return map[status] || { label: status, color: "bg-gray-100 text-gray-600" };
-  };
+  const activeNotifications = notifications.filter((n) => n.count > 0);
+
+  if (loading) {
+    return (
+      <Layout title="Dashboard">
+        <LoadingState label="Loading dashboard overview..." />
+      </Layout>
+    );
+  }
 
   return (
     <Layout title="Dashboard">
+      <div className="p-4 sm:p-6 space-y-6 max-w-[1600px] mx-auto">
+        <PageHeader
+          title="Overview"
+          subtitle="Storefront orders, inventory health, and daily POS activity"
+          actions={
+            <Link
+              to="/dashboard"
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm shadow-blue-600/15 transition"
+            >
+              Open POS Terminal
+              <ArrowRightIcon className="w-4 h-4" />
+            </Link>
+          }
+        />
 
-      <div className="p-6 space-y-6">
         {error && (
-          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
-            {error}
+          <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 flex items-center gap-2.5">
+            <AlertTriangleIcon className="w-4 h-4 text-amber-600 shrink-0" />
+            <span>{error}</span>
           </div>
         )}
 
         {/* SUMMARY CARDS */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
-          {[
-            { label: "Total Products", value: stats?.total_products ?? "—", icon: PackageIcon, color: "text-blue-600" },
-            { label: "Categories", value: stats?.total_categories ?? "—", icon: TagsIcon, color: "text-indigo-600" },
-            { label: "Low Stock", value: stats?.low_stock ?? "—", icon: AlertTriangleIcon, color: "text-amber-600" },
-            { label: "Pending Orders", value: stats?.pending_orders ?? "—", icon: ShoppingBagIcon, color: "text-orange-600" },
-            { label: "Customers", value: stats?.total_customers ?? "—", icon: UsersIcon, color: "text-emerald-600" },
-          ].map((card, i) => {
-            const IconCmp = card.icon;
-            return (
-              <div key={i} className="bg-white p-4 rounded-2xl shadow-sm hover:shadow-md transition min-h-[120px]">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
-                    <IconCmp className="w-5 h-5" />
-                  </div>
-                </div>
-                <p className={`text-2xl font-bold ${card.color}`}>{loading ? "—" : card.value}</p>
-                <p className="text-sm text-gray-500 mt-1">{card.label}</p>
-              </div>
-            );
-          })}
+          <StatCard
+            label="Total Products"
+            value={loading ? "—" : stats?.total_products ?? "—"}
+            icon={PackageIcon}
+            tone="blue"
+          />
+          <StatCard
+            label="Categories"
+            value={loading ? "—" : stats?.total_categories ?? "—"}
+            icon={TagsIcon}
+            tone="indigo"
+          />
+          <StatCard
+            label="Low Stock"
+            value={loading ? "—" : stats?.low_stock ?? "—"}
+            icon={AlertTriangleIcon}
+            tone="amber"
+          />
+          <StatCard
+            label="Pending Orders"
+            value={loading ? "—" : stats?.pending_orders ?? "—"}
+            icon={ShoppingBagIcon}
+            tone="orange"
+          />
+          <StatCard
+            label="Customers"
+            value={loading ? "—" : stats?.total_customers ?? "—"}
+            icon={UsersIcon}
+            tone="emerald"
+          />
         </div>
 
         {/* ORDER SUMMARY CARDS */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {[
-            { label: "Total Online Orders", value: orderSummary?.total_orders ?? 0, color: "text-blue-700", bg: "bg-blue-50 border-blue-200" },
-            { label: "Completed Orders", value: orderSummary?.completed_orders ?? 0, color: "text-green-700", bg: "bg-green-50 border-green-200" },
-            { label: "Ready for Pickup", value: orderSummary?.ready_for_pickup_orders ?? 0, color: "text-emerald-700", bg: "bg-emerald-50 border-emerald-200" },
-            { label: "Online Revenue", value: formatCurrency(orderSummary?.completed_revenue ?? 0), color: "text-green-700", bg: "bg-green-50 border-green-200" },
-          ].map((card, i) => (
-            <div key={i} className={`p-4 rounded-2xl shadow-sm border ${card.bg}`}>
-              <p className="text-sm text-gray-500">{card.label}</p>
-              <p className={`text-xl font-bold mt-1 ${card.color}`}>{loading ? "—" : card.value}</p>
-            </div>
-          ))}
+          <Card className="p-4 sm:p-5">
+            <p className="text-xs font-medium text-slate-500">Total Online Orders</p>
+            <p className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">
+              {loading ? "—" : orderSummary?.total_orders ?? 0}
+            </p>
+          </Card>
+          <Card className="p-4 sm:p-5">
+            <p className="text-xs font-medium text-slate-500">Completed Orders</p>
+            <p className="mt-1.5 text-2xl font-bold text-emerald-600 tabular-nums">
+              {loading ? "—" : orderSummary?.completed_orders ?? 0}
+            </p>
+          </Card>
+          <Card className="p-4 sm:p-5">
+            <p className="text-xs font-medium text-slate-500">Ready for Pickup</p>
+            <p className="mt-1.5 text-2xl font-bold text-blue-600 tabular-nums">
+              {loading ? "—" : orderSummary?.ready_for_pickup_orders ?? 0}
+            </p>
+          </Card>
+          <Card className="p-4 sm:p-5">
+            <p className="text-xs font-medium text-slate-500">Online Revenue</p>
+            <p className="mt-1.5 text-2xl font-bold text-emerald-600 tabular-nums">
+              {loading ? "—" : formatCurrency(orderSummary?.completed_revenue ?? 0)}
+            </p>
+          </Card>
         </div>
 
         {/* CHARTS ROW */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-
           {/* DAILY SALES CHART */}
-          <div className="bg-white p-4 rounded-2xl shadow-sm">
-            <h3 className="text-sm font-semibold text-gray-600 mb-3">Daily Sales (Last 30 Days)</h3>
+          <Card className="p-5 sm:p-6">
+            <div className="flex items-start justify-between gap-2 mb-4">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">Daily Sales (Last 30 Days)</h3>
+                <p className="text-xs text-slate-500 mt-0.5">POS daily revenue performance</p>
+              </div>
+              {dailySales.length > 0 && (
+                <StatusBadge tone="blue" className="tabular-nums">
+                  {dailySales.length} day{dailySales.length === 1 ? "" : "s"}
+                </StatusBadge>
+              )}
+            </div>
             {dailySales.length > 0 ? (
-              <ResponsiveContainer width="100%" height={250}>
-                <BarChart data={[...dailySales].reverse().map((d) => ({ ...d, revenue: Number(d.revenue) || 0 }))}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#e5e7eb" />
-                  <XAxis dataKey="date" tick={{ fontSize: 11 }} tickFormatter={(d) => new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric" })} />
-                  <YAxis tick={{ fontSize: 11 }} />
-                  <Tooltip formatter={(val) => `₱${Number(val).toFixed(2)}`} labelFormatter={(l) => new Date(l).toLocaleDateString()} />
-                  <Bar dataKey="revenue" fill="#2563eb" radius={[4, 4, 0, 0]} />
+              <ResponsiveContainer width="100%" height={240}>
+                <BarChart
+                  data={[...dailySales]
+                    .reverse()
+                    .map((d) => ({ ...d, revenue: Number(d.revenue) || 0 }))}
+                  margin={{ top: 8, right: 8, left: 0, bottom: 0 }}
+                >
+                  <defs>
+                    <linearGradient id="adminDailyBarGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" stopColor="#2563eb" stopOpacity={1} />
+                      <stop offset="100%" stopColor="#60a5fa" stopOpacity={0.82} />
+                    </linearGradient>
+                  </defs>
+                  <CartesianGrid strokeDasharray="4 4" vertical={false} stroke="#f1f5f9" />
+                  <XAxis
+                    dataKey="date"
+                    tick={{ fontSize: 11, fill: "#64748b", fontWeight: 500 }}
+                    axisLine={false}
+                    tickLine={false}
+                    minTickGap={20}
+                    dy={5}
+                    tickFormatter={(d) =>
+                      new Date(d).toLocaleDateString("en-US", { month: "short", day: "numeric" })
+                    }
+                  />
+                  <YAxis
+                    tick={{ fontSize: 11, fill: "#64748b", fontWeight: 500 }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={58}
+                    tickFormatter={formatAxisCurrency}
+                  />
+                  <Tooltip
+                    cursor={{ fill: "#f1f5f9", radius: 8 }}
+                    content={<DailySalesTooltip />}
+                  />
+                  <Bar
+                    dataKey="revenue"
+                    fill="url(#adminDailyBarGrad)"
+                    radius={[8, 8, 2, 2]}
+                    maxBarSize={36}
+                  />
                 </BarChart>
               </ResponsiveContainer>
             ) : (
-              <div className="flex items-center justify-center h-[250px] text-gray-400 text-sm">No sales data</div>
+              <EmptyState icon={ChartIcon} title="No sales data" className="h-[240px] py-0" />
             )}
-          </div>
+          </Card>
 
           {/* BEST SELLING PRODUCTS */}
-          <div className="bg-white p-4 rounded-2xl shadow-sm">
-            <h3 className="text-sm font-semibold text-gray-600 mb-3">Best Selling Products</h3>
-            {bestSellers.length > 0 ? (
-              <ResponsiveContainer width="100%" height={250}>
-                <PieChart>
-                  <Pie
-                    data={bestSellers.map((b) => ({ name: b.product_name, value: Number(b.total_sold) || 0 }))}
-                    cx="50%"
-                    cy="50%"
-                    outerRadius={90}
-                    dataKey="value"
-                    label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`}
-                  >
-                    {bestSellers.map((_, i) => (
-                      <Cell key={i} fill={PIE_COLORS[i % PIE_COLORS.length]} />
-                    ))}
-                  </Pie>
-                  <Tooltip />
-                </PieChart>
-              </ResponsiveContainer>
+          <Card className="p-5 sm:p-6">
+            <div className="flex items-start justify-between gap-2 mb-4">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">Best Selling Products</h3>
+                <p className="text-xs text-slate-500 mt-0.5">Share of top items by units sold</p>
+              </div>
+              {bestSellerBreakdown.length > 0 && (
+                <StatusBadge tone="blue">
+                  {bestSellerBreakdown.length} item{bestSellerBreakdown.length === 1 ? "" : "s"}
+                </StatusBadge>
+              )}
+            </div>
+
+            {bestSellerBreakdown.length > 0 ? (
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-center">
+                <div className="sm:col-span-5">
+                  <DonutBreakdown
+                    data={bestSellerBreakdown}
+                    centerLabel="Units Sold"
+                    formatValue={(v) => `${Number(v).toLocaleString()} sold`}
+                    emptyMessage="No product data"
+                    showLegend={false}
+                    height={240}
+                    innerRadius={56}
+                    outerRadius={84}
+                    activeName={hoveredBestSeller}
+                    onActiveChange={setHoveredBestSeller}
+                  />
+                </div>
+
+                <div className="sm:col-span-7 space-y-2 max-h-[240px] overflow-y-auto pr-1">
+                  {bestSellerBreakdown.map((item, idx) => {
+                    const isActive = hoveredBestSeller === item.name;
+                    const isDimmed = hoveredBestSeller !== null && !isActive;
+                    return (
+                      <div
+                        key={item.name}
+                        onMouseEnter={() => setHoveredBestSeller(item.name)}
+                        onMouseLeave={() => setHoveredBestSeller(null)}
+                        className={`rounded-xl border p-2.5 transition-all cursor-default ${
+                          isActive
+                            ? "border-blue-300 bg-blue-50/40 shadow-xs"
+                            : isDimmed
+                            ? "border-slate-100 bg-slate-50/40 opacity-55"
+                            : "border-slate-100 bg-slate-50/70 hover:bg-slate-50"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 text-xs mb-1.5">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className="h-2.5 w-2.5 rounded-full shrink-0"
+                              style={{ backgroundColor: item.color }}
+                            />
+                            <span className="text-[11px] font-semibold text-slate-400 shrink-0 tabular-nums">
+                              #{idx + 1}
+                            </span>
+                            <span className="font-semibold text-slate-800 truncate" title={item.name}>
+                              {item.name}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2 shrink-0 tabular-nums">
+                            <span className="text-slate-500">{item.value.toLocaleString()} sold</span>
+                            <span className="font-bold text-slate-900 w-11 text-right">
+                              {item.share.toFixed(1)}%
+                            </span>
+                          </div>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-slate-200/80 overflow-hidden">
+                          <div
+                            className="h-full rounded-full transition-all duration-500"
+                            style={{ width: `${item.share}%`, backgroundColor: item.color }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             ) : (
-              <div className="flex items-center justify-center h-[250px] text-gray-400 text-sm">No product data</div>
+              <EmptyState icon={ChartIcon} title="No product data" className="h-[240px] py-0" />
             )}
-          </div>
+          </Card>
         </div>
 
         {/* TRENDS AND PATTERNS */}
-        <div className="bg-white p-5 rounded-2xl shadow-sm border border-blue-100">
-          <div className="mb-4">
-            <h3 className="text-lg font-semibold text-gray-800">Trends &amp; Patterns</h3>
-            <p className="text-sm text-gray-500 mt-1">Items bought most often by month</p>
+        <Card className="overflow-hidden">
+          <div className="px-5 sm:px-6 py-4 border-b border-slate-100">
+            <h3 className="text-base font-semibold text-slate-900">Trends &amp; Patterns</h3>
+            <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+              Items bought most often by month
+            </p>
           </div>
 
           {monthlyBuyingPatterns.length > 0 ? (
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
-                <thead>
-                  <tr className="border-b border-gray-200 text-gray-500">
-                    <th className="text-left py-3 pr-4 font-semibold">Month</th>
-                    <th className="text-left py-3 px-4 font-semibold">Most bought items</th>
-                    <th className="text-right py-3 pl-4 font-semibold">Total units</th>
+                <thead className="bg-slate-50/80 border-b border-slate-200">
+                  <tr>
+                    <th className="text-left py-3 px-6 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      Month
+                    </th>
+                    <th className="text-left py-3 px-6 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      Most Bought Items
+                    </th>
+                    <th className="text-right py-3 px-6 text-xs font-semibold uppercase tracking-wider text-slate-500">
+                      Total Units
+                    </th>
                   </tr>
                 </thead>
-                <tbody>
+                <tbody className="divide-y divide-slate-100">
                   {monthlyBuyingPatterns.map((month) => (
-                    <tr key={month.monthKey} className="border-b border-gray-100 last:border-0">
-                      <td className="py-4 pr-4 font-semibold text-gray-800 whitespace-nowrap">{formatPatternMonth(month.monthKey)}</td>
-                      <td className="py-4 px-4 text-gray-600">
+                    <tr key={month.monthKey} className="hover:bg-slate-50/70 transition">
+                      <td className="py-4 px-6 font-semibold text-slate-900 whitespace-nowrap">
+                        {formatPatternMonth(month.monthKey)}
+                      </td>
+                      <td className="py-4 px-6">
                         <div className="flex flex-wrap gap-2">
                           {month.topItems.map((item, index) => (
-                            <span key={item.name} className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs ${index === 0 ? "bg-blue-100 text-blue-800 font-semibold" : "bg-gray-100 text-gray-600"}`}>
-                              {index + 1}. {item.name} <strong>{item.quantity}</strong>
+                            <span
+                              key={item.name}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs ${
+                                index === 0
+                                  ? "bg-blue-50 text-blue-700 font-semibold ring-1 ring-inset ring-blue-600/15"
+                                  : "bg-slate-100 text-slate-600"
+                              }`}
+                            >
+                              <span className="tabular-nums">{index + 1}.</span>
+                              <span>{item.name}</span>
+                              <strong className="tabular-nums">{item.quantity}</strong>
                             </span>
                           ))}
                         </div>
                       </td>
-                      <td className="py-4 pl-4 text-right font-bold text-blue-700">{month.topItems.reduce((sum, item) => sum + item.quantity, 0)}</td>
+                      <td className="py-4 px-6 text-right font-bold text-blue-600 tabular-nums">
+                        {month.topItems
+                          .reduce((sum, item) => sum + item.quantity, 0)
+                          .toLocaleString()}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           ) : (
-            <p className="py-8 text-center text-sm text-gray-400">No item sales available yet.</p>
+            <EmptyState icon={ChartIcon} title="No item sales available yet" />
           )}
-        </div>
+        </Card>
 
         {/* BOTTOM ROW: ALERTS + RECENT ORDERS */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-
           {/* NOTIFICATION ALERTS */}
-          <div className="bg-white p-4 rounded-2xl shadow-sm">
-            <h3 className="text-sm font-semibold text-gray-600 mb-3">Alerts</h3>
-            <div className="space-y-2">
-              {notifications.filter((n) => n.count > 0).length === 0 ? (
-                <p className="text-sm text-gray-400 py-4 text-center">No alerts</p>
+          <Card className="p-5 sm:p-6">
+            <div className="flex items-center justify-between mb-4">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">Alerts</h3>
+                <p className="text-xs text-slate-500 mt-0.5">Items and orders needing attention</p>
+              </div>
+              {activeNotifications.length > 0 && (
+                <StatusBadge tone="rose">{activeNotifications.length} active</StatusBadge>
+              )}
+            </div>
+            <div className="space-y-2.5">
+              {activeNotifications.length === 0 ? (
+                <EmptyState title="All caught up" description="No active alerts right now." className="py-8" />
               ) : (
-                notifications.filter((n) => n.count > 0).map((n, i) => {
+                activeNotifications.map((n, i) => {
                   const AlertIcon =
-                    n.type === "low_stock" ? AlertTriangleIcon
-                    : n.type === "pending_payment" ? WalletIcon
-                    : n.type === "pending_preparation" ? ReceiptIcon
-                    : n.type === "ready_for_pickup" ? PackageIcon
-                    : n.type === "new_orders" ? ShoppingBagIcon
-                    : ClockIcon;
+                    n.type === "low_stock"
+                      ? AlertTriangleIcon
+                      : n.type === "pending_payment"
+                      ? WalletIcon
+                      : n.type === "pending_preparation"
+                      ? ReceiptIcon
+                      : n.type === "ready_for_pickup"
+                      ? PackageIcon
+                      : n.type === "new_orders"
+                      ? ShoppingBagIcon
+                      : ClockIcon;
                   return (
-                    <div key={i} className="flex items-center justify-between p-3 rounded-lg bg-gray-50">
-                      <div className="flex items-center gap-3">
-                        <div className="w-8 h-8 rounded-lg bg-blue-50 text-blue-600 flex items-center justify-center shrink-0">
+                    <div
+                      key={i}
+                      className="flex items-center justify-between p-3 rounded-xl border border-slate-100 bg-slate-50/70"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 ring-1 ring-inset ring-blue-600/15 flex items-center justify-center shrink-0">
                           <AlertIcon className="w-4 h-4" />
                         </div>
-                        <div>
-                          <p className="text-sm font-medium text-gray-800">
-                            {n.type === "low_stock" && "Low Stock Products"}
-                            {n.type === "pending_payment" && "Pending Payment Verification"}
-                            {n.type === "pending_preparation" && "Orders Ready to Prepare"}
-                            {n.type === "new_orders" && "New Online Orders"}
-                            {n.type === "ready_for_pickup" && "Ready for Pickup"}
-                          </p>
-                        </div>
+                        <p className="text-sm font-medium text-slate-800 truncate">
+                          {n.type === "low_stock" && "Low Stock Products"}
+                          {n.type === "pending_payment" && "Pending Payment Verification"}
+                          {n.type === "pending_preparation" && "Orders Ready to Prepare"}
+                          {n.type === "new_orders" && "New Online Orders"}
+                          {n.type === "ready_for_pickup" && "Ready for Pickup"}
+                        </p>
                       </div>
-                      <span className="bg-red-100 text-red-700 text-xs font-bold px-2 py-0.5 rounded-full">{n.count}</span>
+                      <StatusBadge tone="rose" className="tabular-nums">
+                        {n.count}
+                      </StatusBadge>
                     </div>
                   );
                 })
               )}
             </div>
-          </div>
+          </Card>
 
           {/* RECENT ORDERS */}
-          <div className="bg-white p-4 rounded-2xl shadow-sm">
-            <div className="flex justify-between items-center mb-3">
-              <h3 className="text-sm font-semibold text-gray-600">Recent Online Orders</h3>
-              <Link to="/orders" className="text-xs text-blue-600 hover:text-blue-800 font-medium">View All →</Link>
+          <Card className="p-5 sm:p-6">
+            <div className="flex justify-between items-center mb-4">
+              <div>
+                <h3 className="text-base font-semibold text-slate-900">Recent Online Orders</h3>
+                <p className="text-xs text-slate-500 mt-0.5">Latest storefront orders</p>
+              </div>
+              <Link
+                to="/orders"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-600 hover:text-blue-700 transition"
+              >
+                View All
+                <ArrowRightIcon className="w-3.5 h-3.5" />
+              </Link>
             </div>
             {recentOrders.length === 0 ? (
-              <p className="text-sm text-gray-400 py-4 text-center">No orders yet</p>
+              <EmptyState title="No orders yet" description="New online orders will appear here." className="py-8" />
             ) : (
-              <div className="space-y-2">
+              <div className="space-y-2.5">
                 {recentOrders.map((order) => {
-                  const sc = getStatusConfig(order.order_status);
+                  const sc = STATUS_MAP[order.order_status] || {
+                    label: order.order_status,
+                    tone: "slate",
+                  };
                   return (
-                    <div key={order.id} className="flex items-center justify-between p-3 rounded-lg bg-gray-50 hover:bg-gray-100 transition cursor-pointer" onClick={() => navigate("/orders")}>
-                      <div>
-                        <p className="font-mono text-sm font-semibold text-blue-700">{order.order_number}</p>
-                        <p className="text-xs text-gray-500">{order.customer_name} • {new Date(order.created_at).toLocaleDateString()}</p>
+                    <div
+                      key={order.id}
+                      onClick={() => navigate("/orders")}
+                      className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-slate-100/80 hover:border-slate-200 transition cursor-pointer"
+                    >
+                      <div className="min-w-0">
+                        <p className="font-mono text-sm font-semibold text-blue-700 truncate">
+                          {order.order_number}
+                        </p>
+                        <p className="text-xs text-slate-500 truncate mt-0.5">
+                          {order.customer_name} &middot;{" "}
+                          {new Date(order.created_at).toLocaleDateString()}
+                        </p>
                       </div>
-                      <div className="text-right">
-                        <p className="text-sm font-bold text-gray-800">₱{Number(order.total_amount).toFixed(2)}</p>
-                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${sc.color}`}>
+                      <div className="text-right shrink-0">
+                        <p className="text-sm font-bold text-slate-900 tabular-nums">
+                          {formatCurrency(order.total_amount)}
+                        </p>
+                        <StatusBadge tone={sc.tone} className="mt-1">
                           {sc.label}
-                        </span>
+                        </StatusBadge>
                       </div>
                     </div>
                   );
                 })}
               </div>
             )}
-          </div>
+          </Card>
         </div>
 
         {/* QUICK ACTIONS */}
-        <div className="bg-white p-4 rounded-2xl shadow-sm">
-          <h3 className="text-sm font-semibold text-gray-600 mb-3">Quick Actions</h3>
-          <div className="flex flex-wrap gap-3">
-            <Link to="/orders" className="px-4 py-2 bg-blue-600 text-white rounded-lg text-sm font-semibold hover:bg-blue-700 transition">
+        <Card className="p-5 sm:p-6">
+          <h3 className="text-sm font-semibold text-slate-900 mb-3">Quick Actions</h3>
+          <div className="flex flex-wrap gap-2.5">
+            <Link
+              to="/orders"
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-xs transition"
+            >
               Manage Orders
             </Link>
-            <Link to="/customers" className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-semibold hover:bg-indigo-700 transition">
+            <Link
+              to="/customers"
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition"
+            >
               View Customers
             </Link>
-            <Link to="/online-reports" className="px-4 py-2 bg-emerald-600 text-white rounded-lg text-sm font-semibold hover:bg-emerald-700 transition">
-              Reports
+            <Link
+              to="/online-reports"
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition"
+            >
+              Online Reports
             </Link>
-            <Link to="/dashboard" className="px-4 py-2 bg-gray-600 text-white rounded-lg text-sm font-semibold hover:bg-gray-700 transition">
-              Open POS
+            <Link
+              to="/sales-report"
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition"
+            >
+              Sales Report
             </Link>
           </div>
-        </div>
+        </Card>
       </div>
     </Layout>
   );

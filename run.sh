@@ -109,7 +109,7 @@ EOF
     fi
 }
 
-# Echoes the list of services (one per line) minus those passed as args.
+#Echoes the list of services (one per line) minus those passed as args.
 # Warns on unknown names; returns 1 if no services remain.
 services_except() {
     all_services=$(docker compose config --services)
@@ -126,12 +126,99 @@ services_except() {
     printf '%s\n' "$filtered"
 }
 
+ECOMMERCE_VERCEL_DIR="/mnt/c/POS/Ecommerce_Bookstore"
+TUNNEL_LOG="/tmp/lccb-cloudflared.log"
+
+start_ecommerce_tunnel() {
+    if ! command -v cloudflared >/dev/null 2>&1; then
+        echo "Warning: cloudflared not found; skipping Vercel tunnel sync." >&2
+        return 0
+    fi
+
+    # Check if an active tunnel is already running and reachable
+    if pgrep -f "cloudflared tunnel --url http://127.0.0.1:5300" >/dev/null 2>&1 && [ -f "$TUNNEL_LOG" ]; then
+        existing_url=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$TUNNEL_LOG" | tail -n 1 || true)
+        if [ -n "$existing_url" ] && curl -fsS --max-time 5 "$existing_url/api/customer/products" >/dev/null 2>&1; then
+            echo "Cloudflare Tunnel already active: $existing_url"
+            sync_vercel_tunnel "$existing_url"
+            return 0
+        fi
+    fi
+
+    echo "Starting Cloudflare HTTP/2 Tunnel to http://127.0.0.1:5300 ..."
+    pkill -f "cloudflared tunnel --url http://127.0.0.1:5300" 2>/dev/null || true
+    rm -f "$TUNNEL_LOG"
+    nohup cloudflared tunnel --url http://127.0.0.1:5300 --protocol http2 --no-autoupdate >"$TUNNEL_LOG" 2>&1 &
+
+    tunnel_url=""
+    i=0
+    while [ "$i" -lt 20 ]; do
+        sleep 1
+        if [ -f "$TUNNEL_LOG" ]; then
+            tunnel_url=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$TUNNEL_LOG" | tail -n 1 || true)
+            if [ -n "$tunnel_url" ]; then
+                break
+            fi
+        fi
+        i=$((i + 1))
+    done
+
+    if [ -z "$tunnel_url" ]; then
+        echo "Warning: Could not obtain Cloudflare Tunnel URL within 20s (check $TUNNEL_LOG)." >&2
+        return 0
+    fi
+
+    echo "Cloudflare Tunnel provisioned: $tunnel_url"
+    sync_vercel_tunnel "$tunnel_url"
+}
+
+sync_vercel_tunnel() {
+    tunnel_url="$1"
+    if [ ! -d "$ECOMMERCE_VERCEL_DIR" ]; then
+        return 0
+    fi
+    vercel_json="$ECOMMERCE_VERCEL_DIR/vercel.json"
+    cat > "$vercel_json" <<EOF
+{
+  "rewrites": [
+    {
+      "source": "/api/:path*",
+      "destination": "${tunnel_url}/api/:path*"
+    },
+    {
+      "source": "/uploads/:path*",
+      "destination": "${tunnel_url}/uploads/:path*"
+    },
+    {
+      "source": "/(.*)",
+      "destination": "/"
+    }
+  ]
+}
+EOF
+    (
+        cd "$ECOMMERCE_VERCEL_DIR"
+        if ! git diff --quiet vercel.json 2>/dev/null; then
+            echo "Syncing new tunnel URL ($tunnel_url) to GitHub/Vercel..."
+            git add vercel.json
+            git commit -m "Auto-sync Vercel proxy tunnel to $tunnel_url" >/dev/null 2>&1 || true
+            git push origin main >/dev/null 2>&1 && echo "Vercel auto-deploy triggered!" || echo "Warning: git push failed in $ECOMMERCE_VERCEL_DIR" >&2
+        else
+            echo "vercel.json already up to date with $tunnel_url"
+        fi
+    )
+}
+
 CMD="${1:-help}"
 [ "$#" -gt 0 ] && shift
 
 case "$CMD" in
     start|up)
-        exec docker compose up -d --wait "$@"
+        docker compose up -d --wait "$@"
+        start_ecommerce_tunnel
+        ;;
+    tunnel)
+        start_ecommerce_tunnel
         ;;
     stop|down)
         exec docker compose down "$@"

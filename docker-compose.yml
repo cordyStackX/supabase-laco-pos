@@ -590,6 +590,9 @@ services:
       context: ./backend
     container_name: lacobookstore-pos-backend
     restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
     env_file:
       - ./backend/.env
     environment:
@@ -601,11 +604,11 @@ services:
       PGUSER: postgres
       PGPASSWORD: ${POSTGRES_PASSWORD}
       DB_SSL: "false"
-      CORS_ORIGINS: https://laco-pos.com,http://laco-pos.com,http://localhost:5373,http://127.0.0.1:5373
+      CORS_ORIGINS: https://laco-pos.com,http://laco-pos.com,http://localhost:5373,http://127.0.0.1:5373,http://localhost:3000,http://127.0.0.1:3000,https://eccomerce-bookstore.vercel.app
     ports:
       - "127.0.0.1:5300:5300"
     volumes:
-      - lacobookstore-pos-uploads:/data/uploads
+      - ./volumes/uploads:/data/uploads
 
   frontend:
     build:
@@ -629,5 +632,4 @@ volumes:
   deno-cache:
     external: true
     name: supabase_deno-cache
-  lacobookstore-pos-uploads:
   frontend-node-modules:

@@ -3,7 +3,14 @@ const { promisePool } = require('../db');
 
 const router = Router();
 
+const EMPTY_SIZE_VALUES = new Set(['n/a', 'na', 'none', 'null', 'undefined', '-']);
+const cleanSize = (val) => {
+  const s = typeof val === 'string' ? val.trim() : val == null ? '' : String(val).trim();
+  return s && !EMPTY_SIZE_VALUES.has(s.toLowerCase()) ? s : null;
+};
+
 function formatVariant(row) {
+  const size = cleanSize(row.size);
   return {
     _id: row.id,
     id: row.id,
@@ -15,8 +22,8 @@ function formatVariant(row) {
     image: row.image,
     stock: row.stock,
     barcode: row.barcode || null,
-    size: row.size || null,
-    selectedSize: row.size || null,
+    size,
+    selectedSize: size,
     createdAt: row.created_at || row.id,
     updatedAt: row.updated_at || row.id,
   };
@@ -76,8 +83,8 @@ router.get('/', async (req, res) => {
         image: row.image,
         stock: row.stock,
         barcode: row.barcode || null,
-        size: row.size || null,
-        selectedSize: row.size || null,
+        size: cleanSize(row.size),
+        selectedSize: cleanSize(row.size),
         variants: hasVariants ? siblings.map(formatVariant) : [],
         hasVariants,
         createdAt: row.created_at || row.id,
@@ -194,8 +201,8 @@ router.get('/:id', async (req, res) => {
         image: product.image,
         stock: product.stock,
         barcode: product.barcode || null,
-        size: product.size || null,
-        selectedSize: product.size || null,
+        size: cleanSize(product.size),
+        selectedSize: cleanSize(product.size),
         variants,
         hasVariants,
         createdAt: product.created_at || product.id,

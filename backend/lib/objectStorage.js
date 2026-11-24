@@ -131,17 +131,46 @@ async function readReceipt(filename) {
 
   if (isSupabaseStorageEnabled()) {
     const bucket = process.env.SUPABASE_RECEIPT_BUCKET || "payment-receipts";
-    const { data, error } = await getStorageClient().storage.from(bucket).download(filename);
-    if (error) throw error;
-    return {
-      buffer: Buffer.from(await data.arrayBuffer()),
-      contentType: data.type || "application/octet-stream",
-    };
+    try {
+      const { data, error } = await getStorageClient().storage.from(bucket).download(filename);
+      if (!error && data) {
+        return {
+          buffer: Buffer.from(await data.arrayBuffer()),
+          contentType: data.type || "application/octet-stream",
+        };
+      }
+    } catch {}
+
+    const localTarget = safeJoin(RECEIPTS_DIR, filename);
+    if (localTarget) {
+      try {
+        await fs.access(localTarget);
+        return { path: localTarget };
+      } catch {}
+    }
+    return null;
   }
 
   const target = safeJoin(RECEIPTS_DIR, filename);
   if (!target) throw new Error("Invalid receipt filename");
-  return { path: target };
+  try {
+    await fs.access(target);
+    return { path: target };
+  } catch {
+    if (process.env.SUPABASE_URL && (process.env.SUPABASE_SECRET_KEY || process.env.SUPABASE_SERVICE_ROLE_KEY)) {
+      try {
+        const bucket = process.env.SUPABASE_RECEIPT_BUCKET || "payment-receipts";
+        const { data, error } = await getStorageClient().storage.from(bucket).download(filename);
+        if (!error && data) {
+          return {
+            buffer: Buffer.from(await data.arrayBuffer()),
+            contentType: data.type || "application/octet-stream",
+          };
+        }
+      } catch {}
+    }
+    return null;
+  }
 }
 
 function createImageUpload({ multer, destination, prefix, limits = { fileSize: 5 * 1024 * 1024, files: 1 } }) {

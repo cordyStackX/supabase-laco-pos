@@ -15,13 +15,21 @@ import {
   TrophyIcon,
   PrinterIcon,
   ChevronDownIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
   ReceiptIcon,
+  AlertTriangleIcon,
+  XIcon,
 } from "../components/Icons";
+import { Card, EmptyState, LoadingState, PageHeader, Pagination } from "../components/ui/Primitives";
+
+const formatCurrency = (value) =>
+  `₱${Number(value || 0).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
 
 export default function SalesPage() {
   const [sales, setSales] = useState([]);
+  const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState("all");
   const [departmentFilter, setDepartmentFilter] = useState("all");
   const [customDate, setCustomDate] = useState("");
@@ -31,16 +39,18 @@ export default function SalesPage() {
   const [printDate, setPrintDate] = useState("");
   const [printMonth, setPrintMonth] = useState("");
   const [printOpen, setPrintOpen] = useState(false);
+  const [notice, setNotice] = useState("");
   const itemsPerPage = 10;
 
   /* ================= LOAD ================= */
   const loadSales = useCallback(async () => {
     try {
       const data = await api.get("/products/sales");
-      console.log("Loaded sales:", data.sales);
       if (data.success) setSales(data.sales);
     } catch (err) {
       console.error(err);
+    } finally {
+      setLoading(false);
     }
   }, []);
 
@@ -51,7 +61,16 @@ export default function SalesPage() {
   const toDateStr = (d) => d.toISOString().slice(0, 10);
 
   const getSaleDepartmentLabel = useCallback((row) => {
-    const rawDepartment = String(row.product_department || row.department || row.category || row.product?.department || row.product?.category || row.category_name || row.product_category?.name || "").trim();
+    const rawDepartment = String(
+      row.product_department ||
+        row.department ||
+        row.category ||
+        row.product?.department ||
+        row.product?.category ||
+        row.category_name ||
+        row.product_category?.name ||
+        ""
+    ).trim();
     if (!rawDepartment) return null;
     const label = getDepartmentInfo(rawDepartment).label;
     if (label === "Students" || label === "Teachers" || label === "Personnel") return null;
@@ -66,7 +85,16 @@ export default function SalesPage() {
   }, []);
 
   const getProductDepartmentLabel = useCallback((row) => {
-    const rawDepartment = String(row.product_department || row.department || row.category || row.product?.department || row.product?.category || row.category_name || row.product_category?.name || "").trim();
+    const rawDepartment = String(
+      row.product_department ||
+        row.department ||
+        row.category ||
+        row.product?.department ||
+        row.product?.category ||
+        row.category_name ||
+        row.product_category?.name ||
+        ""
+    ).trim();
     if (!rawDepartment) return null;
     const label = getDepartmentInfo(rawDepartment).label;
     if (label === "Students" || label === "Teachers" || label === "Personnel") return null;
@@ -144,20 +172,16 @@ export default function SalesPage() {
   );
 
   const productSummary = useMemo(() => {
-    return activeCatalogSales
-      .reduce((acc, sale) => {
-        const name = sale.product_name;
-        const qty = Number(sale.quantity) || 0;
-        acc[name] = (acc[name] || 0) + qty;
-        return acc;
-      }, {});
+    return activeCatalogSales.reduce((acc, sale) => {
+      const name = sale.product_name;
+      const qty = Number(sale.quantity) || 0;
+      acc[name] = (acc[name] || 0) + qty;
+      return acc;
+    }, {});
   }, [activeCatalogSales]);
 
   const mostBoughtItems = useMemo(
-    () =>
-      Object.entries(productSummary)
-        .sort((a, b) => b[1] - a[1])
-        .slice(0, 5),
+    () => Object.entries(productSummary).sort((a, b) => b[1] - a[1]).slice(0, 5),
     [productSummary]
   );
 
@@ -197,7 +221,6 @@ export default function SalesPage() {
         }
 
         acc[key].total += itemTotal;
-
         return acc;
       }, {})
     )
@@ -219,24 +242,6 @@ export default function SalesPage() {
   );
 
   const totalPages = Math.ceil(groupedByReceipt.length / itemsPerPage);
-
-  const paginationItems = useMemo(() => {
-    if (totalPages <= 7) {
-      return Array.from({ length: totalPages }, (_, i) => i + 1);
-    }
-
-    const pages = [];
-
-    if (currentPage <= 4) {
-      pages.push(1, 2, 3, 4, 5, "...", totalPages);
-    } else if (currentPage >= totalPages - 3) {
-      pages.push(1, "...", totalPages - 4, totalPages - 3, totalPages - 2, totalPages - 1, totalPages);
-    } else {
-      pages.push(1, "...", currentPage - 1, currentPage, currentPage + 1, "...", totalPages);
-    }
-
-    return pages;
-  }, [currentPage, totalPages]);
 
   /* ================= CHART DATA ================= */
   const chartData = useMemo(() => {
@@ -293,8 +298,32 @@ export default function SalesPage() {
   };
 
   /* ================= PRINT ================= */
+  const aggregateRows = (list) =>
+    Object.values(
+      list.reduce((acc, s) => {
+        const label = [getSaleBuyerTypeLabel(s), getProductDepartmentLabel(s)].filter(Boolean).join(")(");
+        const labelText = label ? `(${label})` : "";
+        const key = `${s.product_name}-${s.barcode}-${labelText}`;
+        if (acc[key]) {
+          acc[key].quantity += Number(s.quantity) || 0;
+          acc[key].total += Number(s.total) || 0;
+        } else {
+          acc[key] = {
+            product_name: s.product_name,
+            quantity: Number(s.quantity) || 0,
+            total: Number(s.total) || 0,
+            department: labelText,
+          };
+        }
+        return acc;
+      }, {})
+    );
+
   const handlePrint = () => {
-    if (!printDate) return alert("Select date");
+    if (!printDate) {
+      setNotice("Please select a date before printing the daily report.");
+      return;
+    }
 
     const daily = sales.filter(
       (s) =>
@@ -302,27 +331,21 @@ export default function SalesPage() {
         (departmentFilter === "all" || getSaleDepartmentLabel(s) === departmentFilter)
     );
 
-    const total = daily.reduce((sum, s) => sum + Number(s.total || 0), 0);
+    if (daily.length === 0) {
+      setNotice(`No sales recorded for ${printDate}.`);
+      return;
+    }
 
-    const rows = daily.reduce((acc, s) => {
-      const label = [getSaleBuyerTypeLabel(s), getProductDepartmentLabel(s)].filter(Boolean).join(")(");
-      const labelText = label ? `(${label})` : "";
-      const key = `${s.product_name}-${s.barcode}-${labelText}`;
-      if (acc[key]) {
-        acc[key].quantity += Number(s.quantity) || 0;
-        acc[key].total += Number(s.total) || 0;
-      } else {
-        acc[key] = {
-          product_name: s.product_name,
-          quantity: Number(s.quantity) || 0,
-          total: Number(s.total) || 0,
-          department: labelText,
-        };
-      }
-      return acc;
-    }, {});
+    setNotice("");
+    const total = daily.reduce((sum, s) => sum + Number(s.total || 0), 0);
+    const totalQty = daily.reduce((s, r) => s + (Number(r.quantity) || 0), 0);
+    const rows = aggregateRows(daily);
 
     const w = window.open("", "_blank");
+    if (!w) {
+      setNotice("Pop-up blocked. Please allow pop-ups to print.");
+      return;
+    }
 
     w.document.write(`
       <html>
@@ -352,14 +375,14 @@ export default function SalesPage() {
           <table>
             <thead>
               <tr>
-                  <th>Product</th>
-                  <th>Department</th>
-                  <th class="text-right">Qty</th>
-                  <th class="text-right">Total</th>
-                </tr>
+                <th>Product</th>
+                <th>Department</th>
+                <th class="text-right">Qty</th>
+                <th class="text-right">Total</th>
+              </tr>
             </thead>
             <tbody>
-                  ${Object.values(rows)
+              ${rows
                 .map(
                   (r) =>
                     `<tr><td>${r.product_name}</td><td>${r.department || "-"}</td><td class="text-right">${r.quantity}</td><td class="text-right">₱${r.total.toFixed(2)}</td></tr>`
@@ -369,7 +392,7 @@ export default function SalesPage() {
             <tfoot>
               <tr class="total-row">
                 <td colspan="2">Total</td>
-                <td class="text-right">${daily.reduce((s, r) => s + (Number(r.quantity) || 0), 0)}</td>
+                <td class="text-right">${totalQty}</td>
                 <td class="text-right">₱${total.toFixed(2)}</td>
               </tr>
             </tfoot>
@@ -378,12 +401,16 @@ export default function SalesPage() {
         </body>
       </html>
     `);
-
+    w.document.close();
+    w.focus();
     w.print();
   };
 
   const handleMonthlyPrint = () => {
-    if (!printMonth) return alert("Select month");
+    if (!printMonth) {
+      setNotice("Please select a month before printing the monthly report.");
+      return;
+    }
 
     const monthly = sales.filter((s) => {
       const d = new Date(s.created_at);
@@ -393,33 +420,27 @@ export default function SalesPage() {
       );
     });
 
-    if (monthly.length === 0) return alert("No sales for this month");
+    if (monthly.length === 0) {
+      setNotice(`No sales recorded for ${printMonth}.`);
+      return;
+    }
 
+    setNotice("");
     const total = monthly.reduce((sum, s) => sum + Number(s.total || 0), 0);
-
-    const rows = monthly.reduce((acc, s) => {
-      const label = [getSaleBuyerTypeLabel(s), getProductDepartmentLabel(s)].filter(Boolean).join(")(");
-      const labelText = label ? `(${label})` : "";
-      const key = `${s.product_name}-${s.barcode}-${labelText}`;
-      if (acc[key]) {
-        acc[key].quantity += Number(s.quantity) || 0;
-        acc[key].total += Number(s.total) || 0;
-      } else {
-        acc[key] = {
-          product_name: s.product_name,
-          quantity: Number(s.quantity) || 0,
-          total: Number(s.total) || 0,
-          department: labelText,
-        };
-      }
-      return acc;
-    }, {});
-
+    const totalQty = monthly.reduce((s, r) => s + (Number(r.quantity) || 0), 0);
+    const rows = aggregateRows(monthly);
     const [year, month] = printMonth.split("-");
-    const monthName = new Date(year, month - 1).toLocaleString("en-US", { month: "long", year: "numeric" });
+    const monthName = new Date(year, month - 1).toLocaleString("en-US", {
+      month: "long",
+      year: "numeric",
+    });
     const daysActive = new Set(monthly.map((s) => new Date(s.created_at).toDateString())).size;
 
     const w = window.open("", "_blank");
+    if (!w) {
+      setNotice("Pop-up blocked. Please allow pop-ups to print.");
+      return;
+    }
 
     w.document.write(`
       <html>
@@ -457,7 +478,7 @@ export default function SalesPage() {
             </div>
             <div class="summary-card">
               <div class="label">Items Sold</div>
-              <div class="value">${monthly.reduce((s, r) => s + (Number(r.quantity) || 0), 0)}</div>
+              <div class="value">${totalQty}</div>
             </div>
             <div class="summary-card">
               <div class="label">Days with Sales</div>
@@ -467,14 +488,14 @@ export default function SalesPage() {
           <table>
             <thead>
               <tr>
-                  <th>Product</th>
-                  <th>Department</th>
-                  <th class="text-right">Qty</th>
-                  <th class="text-right">Total</th>
-                </tr>
+                <th>Product</th>
+                <th>Department</th>
+                <th class="text-right">Qty</th>
+                <th class="text-right">Total</th>
+              </tr>
             </thead>
             <tbody>
-                  ${Object.values(rows)
+              ${rows
                 .map(
                   (r) =>
                     `<tr><td>${r.product_name}</td><td>${r.department || "-"}</td><td class="text-right">${r.quantity}</td><td class="text-right">₱${r.total.toFixed(2)}</td></tr>`
@@ -484,7 +505,7 @@ export default function SalesPage() {
             <tfoot>
               <tr class="total-row">
                 <td colspan="2">Total</td>
-                <td class="text-right">${monthly.reduce((s, r) => s + (Number(r.quantity) || 0), 0)}</td>
+                <td class="text-right">${totalQty}</td>
                 <td class="text-right">₱${total.toFixed(2)}</td>
               </tr>
             </tfoot>
@@ -493,94 +514,127 @@ export default function SalesPage() {
         </body>
       </html>
     `);
-
+    w.document.close();
+    w.focus();
     w.print();
   };
 
+  if (loading) {
+    return (
+      <Layout title="Sales">
+        <LoadingState label="Loading sales transactions..." />
+      </Layout>
+    );
+  }
+
   return (
     <Layout title="Sales">
-      <div className="flex-1 p-6 overflow-y-auto space-y-6 bg-gray-50">
+      <div className="p-4 sm:p-6 space-y-6 max-w-[1600px] mx-auto">
+        <PageHeader
+          title="Sales Overview"
+          subtitle="Track and review bookstore POS transactions"
+          actions={
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setPrintOpen((v) => !v)}
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 shadow-sm shadow-blue-600/15 transition"
+              >
+                <PrinterIcon className="w-4 h-4" />
+                Print Report
+                <ChevronDownIcon className={`w-4 h-4 transition-transform ${printOpen ? "rotate-180" : ""}`} />
+              </button>
 
-        {/* ================= HEADER ================= */}
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-2xl font-bold text-gray-900">Sales Overview</h1>
-            <p className="text-sm text-gray-500 mt-1">Track and review your bookstore transactions</p>
-          </div>
+              {printOpen && (
+                <div className="absolute right-0 mt-2 w-72 bg-white rounded-2xl border border-slate-200 shadow-xl p-4 z-30 space-y-4">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                      Daily Report Date
+                    </label>
+                    <input
+                      type="date"
+                      value={printDate}
+                      onChange={(e) => setPrintDate(e.target.value)}
+                      className="w-full mt-1.5 h-9 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handlePrint();
+                        setPrintOpen(false);
+                      }}
+                      className="w-full mt-2 h-9 px-3 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-semibold transition inline-flex items-center justify-center gap-1.5"
+                    >
+                      <PrinterIcon className="w-3.5 h-3.5" />
+                      Print Daily
+                    </button>
+                  </div>
+                  <div className="pt-3 border-t border-slate-100">
+                    <label className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
+                      Monthly Report Month
+                    </label>
+                    <input
+                      type="month"
+                      value={printMonth}
+                      onChange={(e) => setPrintMonth(e.target.value)}
+                      className="w-full mt-1.5 h-9 px-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        handleMonthlyPrint();
+                        setPrintOpen(false);
+                      }}
+                      className="w-full mt-2 h-9 px-3 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-700 hover:bg-slate-50 transition inline-flex items-center justify-center gap-1.5"
+                    >
+                      <PrinterIcon className="w-3.5 h-3.5" />
+                      Print Monthly
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          }
+        />
 
-          {/* PRINT */}
-          <div className="relative">
+        {notice && (
+          <div className="flex items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+            <div className="flex items-center gap-2.5">
+              <AlertTriangleIcon className="w-4 h-4 text-amber-600 shrink-0" />
+              <span>{notice}</span>
+            </div>
             <button
-              onClick={() => setPrintOpen((v) => !v)}
-              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-600 text-white text-sm font-semibold hover:bg-blue-700 shadow-sm shadow-blue-600/20 transition"
+              type="button"
+              onClick={() => setNotice("")}
+              className="p-1 rounded-lg text-amber-600 hover:bg-amber-100 transition"
+              aria-label="Dismiss notice"
             >
-              <PrinterIcon className="w-4 h-4" />
-              Print Report
-              <ChevronDownIcon className={`w-4 h-4 transition-transform ${printOpen ? "rotate-180" : ""}`} />
+              <XIcon className="w-4 h-4" />
             </button>
-
-            {printOpen && (
-              <div className="absolute right-0 mt-2 w-64 bg-white rounded-xl border border-gray-200 shadow-lg p-4 z-30 space-y-4">
-                <div>
-                  <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
-                    Daily Report Date
-                  </label>
-                  <input
-                    type="date"
-                    value={printDate}
-                    onChange={(e) => setPrintDate(e.target.value)}
-                    className="w-full mt-1.5 px-3 py-2 rounded-lg border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-                  />
-                  <button
-                    onClick={() => { handlePrint(); setPrintOpen(false); }}
-                    className="w-full mt-2 px-3 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition inline-flex items-center justify-center gap-1.5"
-                  >
-                    <PrinterIcon className="w-4 h-4" /> Print Daily
-                  </button>
-                </div>
-                <div>
-                  <label className="text-xs font-semibold text-gray-500 uppercase tracking-wide">
-                    Monthly Report Month
-                  </label>
-                  <input
-                    type="month"
-                    value={printMonth}
-                    onChange={(e) => setPrintMonth(e.target.value)}
-                    className="w-full mt-1.5 px-3 py-2 rounded-lg border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500/40"
-                  />
-                  <button
-                    onClick={() => { handleMonthlyPrint(); setPrintOpen(false); }}
-                    className="w-full mt-2 px-3 py-2 rounded-lg border border-gray-300 text-sm font-medium text-gray-700 hover:bg-gray-100 transition inline-flex items-center justify-center gap-1.5"
-                  >
-                    <PrinterIcon className="w-4 h-4" /> Print Monthly
-                  </button>
-                </div>
-              </div>
-            )}
           </div>
-        </div>
+        )}
 
         {/* ================= OVERVIEW ================= */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-4">
           <SalesKpiCard
-            icon={<ShoppingBagIcon className="w-6 h-6" />}
-            tileClass="bg-blue-50 text-blue-600"
+            icon={<ShoppingBagIcon className="w-5 h-5" />}
+            tileClass="bg-blue-50 text-blue-600 ring-1 ring-inset ring-blue-600/15"
             label="Total Sales"
-            value={groupedByReceipt.length}
+            value={groupedByReceipt.length.toLocaleString()}
             sub={`${searchedSales.length} item record(s)`}
             chart={<Sparkline data={dailyReceipts} color="#2563EB" />}
           />
           <SalesKpiCard
-            icon={<WalletIcon className="w-6 h-6" />}
-            tileClass="bg-emerald-50 text-emerald-600"
+            icon={<WalletIcon className="w-5 h-5" />}
+            tileClass="bg-emerald-50 text-emerald-600 ring-1 ring-inset ring-emerald-600/15"
             label="Revenue"
-            value={`₱${totalEarnings.toFixed(2)}`}
-            sub={`${totalUnits} item(s) sold`}
+            value={formatCurrency(totalEarnings)}
+            sub={`${totalUnits.toLocaleString()} item(s) sold`}
             chart={<Sparkline data={dailyRevenue} color="#16A34A" />}
           />
           <SalesKpiCard
-            icon={<TrophyIcon className="w-6 h-6" />}
-            tileClass="bg-amber-50 text-amber-600"
+            icon={<TrophyIcon className="w-5 h-5" />}
+            tileClass="bg-amber-50 text-amber-600 ring-1 ring-inset ring-amber-600/15"
             label="Top Item"
             value={mostBoughtItems[0]?.[0] || "N/A"}
             sub={mostBoughtItems[0] ? `${mostBoughtItems[0][1]} unit(s) sold` : "No sales yet"}
@@ -592,11 +646,11 @@ export default function SalesPage() {
         <SalesChart data={chartData} />
 
         {/* ================= TRANSACTIONS ================= */}
-        <div>
-          <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-            <h2 className="text-xl font-bold text-gray-900">Transactions</h2>
+        <div className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h2 className="text-lg font-bold text-slate-900 tracking-tight">Transactions</h2>
             {groupedByReceipt.length > 0 && (
-              <span className="text-sm text-gray-500">
+              <span className="text-xs font-medium text-slate-500 tabular-nums">
                 {groupedByReceipt.length} receipt(s) found
               </span>
             )}
@@ -618,68 +672,40 @@ export default function SalesPage() {
             onReset={resetFilters}
           />
 
-          <div className="mt-6 grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
+          <div className="grid grid-cols-1 xl:grid-cols-3 gap-6 items-start">
             {/* LIST */}
-            <div className="xl:col-span-2 space-y-4">
+            <div className="xl:col-span-2 space-y-3">
               {paginatedSales.length > 0 ? (
-                paginatedSales.map((sale) => (
-                  <ReceiptCard
-                    key={sale.receiptId}
-                    sale={sale}
-                    selected={sale.receiptId === selectedReceiptId}
-                    onSelect={() => setSelectedReceiptId(sale.receiptId)}
-                    formatDate={formatDate}
-                  />
-                ))
-              ) : (
-                <div className="bg-white rounded-2xl border border-dashed border-gray-300 p-12 text-center">
-                  <div className="h-14 w-14 rounded-xl bg-gray-100 flex items-center justify-center mx-auto mb-3">
-                    <ReceiptIcon className="w-7 h-7 text-gray-400" />
-                  </div>
-                  <p className="text-sm font-medium text-gray-600">No transactions found</p>
-                  <p className="text-xs text-gray-400 mt-1">Try adjusting your filters or search</p>
-                </div>
-              )}
-
-              {/* PAGINATION */}
-              {totalPages > 1 && (
-                <div className="flex flex-wrap justify-center items-center gap-2 pt-2">
-                  <button
-                    onClick={() => setCurrentPage((prev) => Math.max(prev - 1, 1))}
-                    disabled={currentPage === 1}
-                    className="inline-flex items-center gap-1 px-4 py-2 rounded-lg border border-gray-300 bg-white text-sm text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 transition"
-                  >
-                    <ChevronLeftIcon className="w-4 h-4" /> Previous
-                  </button>
-
-                  {paginationItems.map((page, index) =>
-                    page === "..." ? (
-                      <span key={`dots-${index}`} className="px-3 py-2 text-sm text-gray-500">
-                        ...
-                      </span>
-                    ) : (
-                      <button
-                        key={page}
-                        onClick={() => setCurrentPage(page)}
-                        className={`min-w-[38px] px-4 py-2 rounded-lg border text-sm transition ${
-                          currentPage === page
-                            ? "bg-blue-600 text-white border-blue-600 shadow-sm shadow-blue-600/30"
-                            : "bg-white text-gray-700 border-gray-300 hover:bg-gray-100"
-                        }`}
-                      >
-                        {page}
-                      </button>
-                    )
+                <>
+                  {paginatedSales.map((sale) => (
+                    <ReceiptCard
+                      key={sale.receiptId}
+                      sale={sale}
+                      selected={sale.receiptId === selectedReceiptId}
+                      onSelect={() => setSelectedReceiptId(sale.receiptId)}
+                      formatDate={formatDate}
+                    />
+                  ))}
+                  {totalPages > 1 && (
+                    <Card className="overflow-hidden">
+                      <Pagination
+                        currentPage={currentPage}
+                        totalPages={totalPages}
+                        totalItems={groupedByReceipt.length}
+                        itemsPerPage={itemsPerPage}
+                        onPageChange={setCurrentPage}
+                      />
+                    </Card>
                   )}
-
-                  <button
-                    onClick={() => setCurrentPage((prev) => Math.min(prev + 1, totalPages))}
-                    disabled={currentPage === totalPages || totalPages === 0}
-                    className="inline-flex items-center gap-1 px-4 py-2 rounded-lg border border-gray-300 bg-white text-sm text-gray-700 hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50 transition"
-                  >
-                    Next <ChevronRightIcon className="w-4 h-4" />
-                  </button>
-                </div>
+                </>
+              ) : (
+                <Card>
+                  <EmptyState
+                    icon={ReceiptIcon}
+                    title="No transactions found"
+                    description="Try adjusting your date, department, or search filter."
+                  />
+                </Card>
               )}
             </div>
 

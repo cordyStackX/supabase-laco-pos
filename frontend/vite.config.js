@@ -24,8 +24,8 @@ import tailwindcss from '@tailwindcss/vite'
     port: 5373,
     allowedHosts: ['lacobookstore-pos.com', 'lacobookstore-pos.local'],
     proxy: {
-      '/api': { target: apiTarget, changeOrigin: true },
-      '/uploads': { target: apiTarget, changeOrigin: true },
+      '/api': { target: apiTarget, changeOrigin: true, xfwd: true },
+      '/uploads': { target: apiTarget, changeOrigin: true, xfwd: true },
     },
   },
 })

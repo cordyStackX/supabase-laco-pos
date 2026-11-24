@@ -437,7 +437,7 @@ router.put("/orders/:id/reject-payment", handle(async (req, res) => {
   res.json({ success: true, message: "Payment rejected" });
 }));
 
-router.post("/orders/:id/upload-receipt", uploadLimiter, upload.single("receipt"), handle(async (req, res) => {
+router.post("/orders/:id/upload-receipt", upload.single("receipt"), uploadLimiter, handle(async (req, res) => {
   if (!req.file) return res.status(400).json({ success: false, message: "No file uploaded" });
 
   const [orders] = await promisePool.query("SELECT id FROM online_orders WHERE id = ?", [req.params.id]);
@@ -483,23 +483,33 @@ router.get("/receipts/:filename", handle(async (req, res) => {
   // Only serve files that are actually referenced by an order, so a stray file
   // dropped in the directory is not readable.
   const storedPath = `/uploads/receipts/${filename}`;
+  const altStoredPath = `uploads/receipts/${filename}`;
   const [referenced] = await promisePool.query(
-    `SELECT id FROM online_orders WHERE receipt_image = ?
-     UNION SELECT order_id FROM order_payments WHERE receipt_image = ?
-     UNION SELECT id FROM ecom_orders WHERE receipt_image = ?
-     UNION SELECT order_id FROM ecom_payments WHERE receipt_image = ?
+    `SELECT id FROM online_orders WHERE receipt_image = ? OR receipt_image = ? OR receipt_image = ? OR receipt_image LIKE ?
+     UNION SELECT order_id FROM order_payments WHERE receipt_image = ? OR receipt_image = ? OR receipt_image = ? OR receipt_image LIKE ?
+     UNION SELECT id FROM ecom_orders WHERE receipt_image = ? OR receipt_image = ? OR receipt_image = ? OR receipt_image LIKE ?
+     UNION SELECT order_id FROM ecom_payments WHERE receipt_image = ? OR receipt_image = ? OR receipt_image = ? OR receipt_image LIKE ?
      LIMIT 1`,
-    [storedPath, storedPath, storedPath, storedPath]
+    [
+      storedPath, altStoredPath, filename, `%/${filename}`,
+      storedPath, altStoredPath, filename, `%/${filename}`,
+      storedPath, altStoredPath, filename, `%/${filename}`,
+      storedPath, altStoredPath, filename, `%/${filename}`,
+    ]
   );
   if (referenced.length === 0) {
     return res.status(404).json({ success: false, message: "Receipt not found" });
   }
 
   const file = await readReceipt(filename);
+  if (!file) {
+    return res.status(404).json({ success: false, message: "Receipt file not found on server" });
+  }
+
   res.set("Cache-Control", "private, no-store");
   if (file.buffer) return res.type(file.contentType).send(file.buffer);
   res.sendFile(file.path, { dotfiles: "deny" }, (error) => {
-    if (error && !res.headersSent) res.status(404).json({ success: false, message: "Receipt not found" });
+    if (error && !res.headersSent) res.status(404).json({ success: false, message: "Receipt file not found on disk" });
   });
 }));
 

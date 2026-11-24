@@ -51,7 +51,7 @@ const loginLimiter = rateLimit({
 const loginSweepLimiter = rateLimit({
   ...shared,
   windowMs: 15 * 60 * 1000,
-  limit: 50,
+  limit: 200,
   skipSuccessfulRequests: true,
   message: json("Too many login attempts from this device. Please wait a few minutes and try again."),
 });
@@ -60,14 +60,24 @@ const loginSweepLimiter = rateLimit({
 const otpLimiter = rateLimit({
   ...shared,
   windowMs: 15 * 60 * 1000,
-  limit: 20,
+  limit: 60,
+  keyGenerator: (req) => {
+    const raw = req.body && req.body.email;
+    const email = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+    return `${ipKeyGenerator(req.ip)}|${email}`;
+  },
   message: json("Too many requests. Please wait and try again."),
 });
 
 const otpVerifyLimiter = rateLimit({
   ...shared,
   windowMs: 15 * 60 * 1000,
-  limit: 30,
+  limit: 60,
+  keyGenerator: (req) => {
+    const raw = req.body && req.body.email;
+    const email = typeof raw === "string" ? raw.trim().toLowerCase() : "";
+    return `${ipKeyGenerator(req.ip)}|${email}`;
+  },
   message: json("Too many verification attempts. Please request a new code."),
 });
 
@@ -75,7 +85,8 @@ const otpVerifyLimiter = rateLimit({
 const registerLimiter = rateLimit({
   ...shared,
   windowMs: 60 * 60 * 1000,
-  limit: 5,
+  limit: 30,
+  skipFailedRequests: true,
   message: json("Too many accounts created from this address. Please try again later."),
 });
 
@@ -83,16 +94,17 @@ const registerLimiter = rateLimit({
 const uploadLimiter = rateLimit({
   ...shared,
   windowMs: 60 * 60 * 1000,
-  limit: 120,
+  limit: 500,
+  skip: (req) => process.env.NODE_ENV === "test" || (!req.file && (!req.files || req.files.length === 0)),
   message: json("Upload limit reached. Please try again later."),
 });
 
 /** Broad backstop for everything else. */
 const apiLimiter = rateLimit({
   ...shared,
-  skip: () => process.env.NODE_ENV !== "production",
+  skip: (req) => process.env.NODE_ENV !== "production" || req.method === "GET" || req.method === "HEAD" || req.method === "OPTIONS",
   windowMs: 15 * 60 * 1000,
-  limit: 1000,
+  limit: 10000,
   message: json("Rate limit exceeded. Please slow down."),
 });
 

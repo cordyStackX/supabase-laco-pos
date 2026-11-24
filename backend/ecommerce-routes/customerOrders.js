@@ -86,16 +86,27 @@ router.get('/my-orders', async (req, res) => {
       [req.user.id]
     );
 
-    const formattedOrders = await Promise.all(
-      orders.map(async (order) => {
-        const [items] = await promisePool.query(
-          `SELECT oi.*, p.image FROM ecom_order_items oi
-           LEFT JOIN products p ON oi.product_id = p.id
-           WHERE oi.order_id = ?`,
-          [order.id]
-        );
-        return formatOrder(order, items);
-      })
+    if (orders.length === 0) {
+      return res.json({ orders: [] });
+    }
+
+    const [allItems] = await promisePool.query(
+      `SELECT oi.*, p.image FROM ecom_order_items oi
+       LEFT JOIN products p ON oi.product_id = p.id
+       WHERE oi.order_id IN (?)`,
+      [orders.map((o) => o.id)]
+    );
+
+    const itemsByOrderId = new Map();
+    for (const item of allItems) {
+      if (!itemsByOrderId.has(item.order_id)) {
+        itemsByOrderId.set(item.order_id, []);
+      }
+      itemsByOrderId.get(item.order_id).push(item);
+    }
+
+    const formattedOrders = orders.map((order) =>
+      formatOrder(order, itemsByOrderId.get(order.id) || [])
     );
 
     res.json({ orders: formattedOrders });

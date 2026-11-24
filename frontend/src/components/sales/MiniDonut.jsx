@@ -1,6 +1,7 @@
-import React from "react";
+import React, { useId } from "react";
 
 export default function MiniDonut({ percent = 0, color = "#2563EB", size = 64, strokeWidth = 7 }) {
+  const gradId = useId();
   const R = (size - strokeWidth) / 2;
   const C = 2 * Math.PI * R;
   const clamped = Math.max(0, Math.min(100, Math.round(percent)));
@@ -9,13 +10,19 @@ export default function MiniDonut({ percent = 0, color = "#2563EB", size = 64, s
 
   return (
     <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
-      <circle cx={c} cy={c} r={R} fill="none" stroke="#e2e8f0" strokeWidth={strokeWidth} />
+      <defs>
+        <linearGradient id={gradId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stopColor={color} stopOpacity={1} />
+          <stop offset="100%" stopColor={color} stopOpacity={0.75} />
+        </linearGradient>
+      </defs>
+      <circle cx={c} cy={c} r={R} fill="none" stroke="#f1f5f9" strokeWidth={strokeWidth} />
       <circle
         cx={c}
         cy={c}
         r={R}
         fill="none"
-        stroke={color}
+        stroke={`url(#${gradId})`}
         strokeWidth={strokeWidth}
         strokeLinecap="round"
         strokeDasharray={C}
@@ -28,9 +35,9 @@ export default function MiniDonut({ percent = 0, color = "#2563EB", size = 64, s
         y={c}
         textAnchor="middle"
         dominantBaseline="central"
-        fontSize={size / 5}
-        fontWeight={700}
-        fill="#475569"
+        fontSize={size / 4.8}
+        fontWeight={800}
+        fill="#0f172a"
       >
         {clamped}%
       </text>
