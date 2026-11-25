@@ -138,7 +138,7 @@ start_ecommerce_tunnel() {
     # Check if an active tunnel is already running and reachable
     if pgrep -f "cloudflared tunnel --url http://127.0.0.1:5300" >/dev/null 2>&1 && [ -f "$TUNNEL_LOG" ]; then
         existing_url=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$TUNNEL_LOG" | tail -n 1 || true)
-        if [ -n "$existing_url" ] && curl -fsS --max-time 5 "$existing_url/api/customer/products" >/dev/null 2>&1; then
+        if [ -n "$existing_url" ] && curl -fsS --retry 2 --retry-delay 2 --max-time 8 "$existing_url/api/customer/products?limit=1" >/dev/null 2>&1; then
             echo "Cloudflare Tunnel already active: $existing_url"
             sync_vercel_tunnel "$existing_url"
             return 0
@@ -148,7 +148,7 @@ start_ecommerce_tunnel() {
     echo "Starting Cloudflare HTTP/2 Tunnel to http://127.0.0.1:5300 ..."
     pkill -f "cloudflared tunnel --url http://127.0.0.1:5300" 2>/dev/null || true
     rm -f "$TUNNEL_LOG"
-    nohup cloudflared tunnel --url http://127.0.0.1:5300 --protocol http2 --no-autoupdate >"$TUNNEL_LOG" 2>&1 &
+    nohup cloudflared tunnel --url http://127.0.0.1:5300 --protocol http2 --no-autoupdate </dev/null >"$TUNNEL_LOG" 2>&1 &
 
     tunnel_url=""
     i=0
