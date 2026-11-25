@@ -178,6 +178,10 @@ sync_vercel_tunnel() {
         return 0
     fi
     vercel_json="$ECOMMERCE_VERCEL_DIR/vercel.json"
+    if [ -f "$vercel_json" ] && grep -qF "$tunnel_url" "$vercel_json" 2>/dev/null; then
+        echo "vercel.json already up to date with $tunnel_url"
+        return 0
+    fi
     cat > "$vercel_json" <<EOF
 {
   "rewrites": [
