@@ -1,15 +1,15 @@
 "use strict";
 
 /**
- * Business logic for the three money paths: POS checkout, restock, and
- * e-commerce payment verification.
- *
- * Every function takes a connection pool as its first argument and returns a
- * plain value, so the same code runs under Express and under the test suite.
- * Nothing here reads process.env or touches req/res.
+ * Business logic for the core inventory & money paths:
+ * - POS checkout (deducts from physical `stock`)
+ * - Restock (supports physical, online, or split allocation)
+ * - Damaged / unsellable stock recording
+ * - E-commerce payment verification, stock reservation, 3-day expiration, and automatic stock restoration
  */
 
 const crypto = require("crypto");
+const { sendOrderNotificationEmail } = require("./emailNotifications");
 
 class OperationError extends Error {
   constructor(message, status = 400, code = "OPERATION_FAILED") {
@@ -27,16 +27,6 @@ const PICKUP_CODE_LENGTH = 6;
 /** First receipt number handed out. */
 const RECEIPT_START = 1000;
 
-/**
- * Allocates the next POS receipt number.
- *
- * A single UPDATE against one counter row is atomic, so two cashiers checking
- * out at the same moment are always given different numbers. The previous
- * approach read MAX(receipt_id) and added one, which let both cashiers receive
- * the same number and merge two sales into one receipt header.
- *
- * Must be called on the same connection as the rest of the transaction.
- */
 async function allocateReceiptId(connection) {
   if (connection.dialect === "postgres") {
     const [rows] = await connection.query(
@@ -59,8 +49,6 @@ async function allocateReceiptId(connection) {
 }
 
 function generatePickupCode() {
-  // crypto-backed so the code a customer presents at pickup is not derived
-  // from a predictable PRNG. Ambiguous characters (0/O, 1/I) are excluded.
   const bytes = crypto.randomBytes(PICKUP_CODE_LENGTH);
   let code = "";
   for (let i = 0; i < PICKUP_CODE_LENGTH; i += 1) {
@@ -106,15 +94,7 @@ const normaliseItems = (items) => {
 };
 
 /**
- * Records a POS sale.
- *
- * The receipt number comes from a single auto-increment insert, so two
- * concurrent checkouts can never collide (the previous MAX(receipt_id)+1
- * approach could hand the same number to two cashiers). Product rows are
- * locked FOR UPDATE before stock is read, so a sale can never oversell.
- *
- * The header is inserted first and its total written at the end, which keeps
- * the receipt number allocation inside the same transaction as the items.
+ * Records a physical POS sale (deducts from physical `stock`).
  */
 async function runCheckout(pool, { items, customerName, checkoutDepartment, staffId }) {
   const cleanItems = normaliseItems(items);
@@ -149,7 +129,7 @@ async function runCheckout(pool, { items, customerName, checkoutDepartment, staf
 
       if (stock < item.quantity) {
         throw new OperationError(
-          `${product.name} is out of stock (requested ${item.quantity}, available ${stock})`,
+          `${product.name} has insufficient physical store stock (requested ${item.quantity}, available ${stock})`,
           409,
           "INSUFFICIENT_STOCK"
         );
@@ -171,7 +151,7 @@ async function runCheckout(pool, { items, customerName, checkoutDepartment, staf
 
       await connection.query(
         `INSERT INTO inventory_logs (receipt_id, product_id, product_name, type, quantity, reason, staff)
-         VALUES (?, ?, ?, 'OUT', ?, 'Sale', ?)`,
+         VALUES (?, ?, ?, 'OUT', ?, 'POS Walk-in Sale (Physical Stock)', ?)`,
         [receiptId, product.id, product.name, item.quantity, name || "System"]
       );
 
@@ -185,18 +165,32 @@ async function runCheckout(pool, { items, customerName, checkoutDepartment, staf
 }
 
 /**
- * Adds stock to a product and records both the restock document and the
- * inventory ledger entry atomically.
+ * Adds stock to a product (supports physical stock, online stock, or split allocation).
  */
-async function runRestock(pool, { productId, amount, supplier, costPrice, notes, staffName }) {
+async function runRestock(pool, { productId, amount, onlineAmount = 0, target = "physical", supplier, costPrice, notes, staffName }) {
   const productIdNum = Number(productId);
-  const quantity = Number(amount);
+  const quantity = Number(amount || 0);
+  const onlineQty = Number(onlineAmount || 0);
   const parsedCostPrice = costPrice === undefined || costPrice === null || costPrice === "" ? null : Number(costPrice);
 
   if (!Number.isInteger(productIdNum) || productIdNum <= 0) {
     throw new OperationError("Invalid product", 400, "INVALID_PRODUCT");
   }
-  if (!Number.isInteger(quantity) || quantity <= 0) {
+
+  let addPhysical = 0;
+  let addOnline = 0;
+
+  if (target === "online") {
+    addOnline = quantity > 0 ? quantity : onlineQty;
+  } else if (target === "split") {
+    addPhysical = quantity;
+    addOnline = onlineQty;
+  } else {
+    addPhysical = quantity;
+    addOnline = onlineQty > 0 ? onlineQty : 0;
+  }
+
+  if (!Number.isInteger(addPhysical) || addPhysical < 0 || !Number.isInteger(addOnline) || addOnline < 0 || (addPhysical + addOnline <= 0)) {
     throw new OperationError("Invalid restock quantity", 400, "INVALID_AMOUNT");
   }
   if (!supplier || !String(supplier).trim()) {
@@ -207,7 +201,7 @@ async function runRestock(pool, { productId, amount, supplier, costPrice, notes,
   }
 
   return withTransaction(pool, async (connection) => {
-    const [rows] = await connection.query("SELECT stock, name FROM products WHERE id = ? FOR UPDATE", [
+    const [rows] = await connection.query("SELECT stock, online_stock, name FROM products WHERE id = ? FOR UPDATE", [
       productIdNum,
     ]);
 
@@ -217,42 +211,157 @@ async function runRestock(pool, { productId, amount, supplier, costPrice, notes,
 
     const productName = rows[0].name;
     const previousStock = Number(rows[0].stock || 0);
-    const newStock = previousStock + quantity;
+    const previousOnlineStock = Number(rows[0].online_stock || 0);
+    const newStock = previousStock + addPhysical;
+    const newOnlineStock = previousOnlineStock + addOnline;
+    const totalAdded = addPhysical + addOnline;
 
-    await connection.query("UPDATE products SET stock = ? WHERE id = ?", [newStock, productIdNum]);
+    await connection.query("UPDATE products SET stock = ?, online_stock = ? WHERE id = ?", [
+      newStock,
+      newOnlineStock,
+      productIdNum,
+    ]);
+
+    const poolLabel =
+      addPhysical > 0 && addOnline > 0
+        ? `Physical +${addPhysical}, Online +${addOnline}`
+        : addOnline > 0
+          ? `Online Stock +${addOnline}`
+          : `Physical Stock +${addPhysical}`;
 
     const [restock] = await connection.query(
       `INSERT INTO restocks (product_id, quantity_added, previous_stock, new_stock, reason, supplier, cost_price, notes)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       [
         productIdNum,
-        quantity,
-        previousStock,
-        newStock,
-        `${String(supplier).trim()} | ${notes || ""}`,
+        totalAdded,
+        previousStock + previousOnlineStock,
+        newStock + newOnlineStock,
+        `${String(supplier).trim()} (${poolLabel}) | ${notes || ""}`,
         String(supplier).trim(),
         parsedCostPrice,
-        notes || null,
+        notes ? `${notes} [${poolLabel}]` : `[${poolLabel}]`,
       ]
     );
 
     await connection.query(
       `INSERT INTO inventory_logs (product_id, product_name, type, quantity, reason, staff)
        VALUES (?, ?, 'IN', ?, ?, ?)`,
-      [productIdNum, productName, quantity, `Restock - ${String(supplier).trim()}`, staffName || "System"]
+      [productIdNum, productName, totalAdded, `Restock (${poolLabel}) - ${String(supplier).trim()}`, staffName || "System"]
     );
 
-    return { restockId: restock.insertId, previousStock, newStock, productName };
+    return {
+      restockId: restock.insertId,
+      previousStock,
+      newStock,
+      previousOnlineStock,
+      newOnlineStock,
+      productName,
+    };
+  });
+}
+
+/**
+ * Marks units of a product as damaged or unsellable, deducting from either physical or online stock.
+ */
+async function recordDamagedStock(pool, { productId, quantity, source = "physical", reason, notes, staffName }) {
+  const productIdNum = Number(productId);
+  const qty = Number(quantity);
+  const cleanSource = source === "online" ? "online" : "physical";
+  const cleanReason = typeof reason === "string" ? reason.trim() : "";
+
+  if (!Number.isInteger(productIdNum) || productIdNum <= 0) {
+    throw new OperationError("Invalid product", 400, "INVALID_PRODUCT");
+  }
+  if (!Number.isInteger(qty) || qty <= 0) {
+    throw new OperationError("Quantity must be a positive whole number", 400, "INVALID_QUANTITY");
+  }
+  if (!cleanReason) {
+    throw new OperationError("Damage reason is required", 400, "REASON_REQUIRED");
+  }
+
+  return withTransaction(pool, async (connection) => {
+    const [rows] = await connection.query(
+      "SELECT id, name, barcode, stock, online_stock, damaged_stock FROM products WHERE id = ? AND deleted = 0 FOR UPDATE",
+      [productIdNum]
+    );
+    if (rows.length === 0) {
+      throw new OperationError("Product not found", 404, "PRODUCT_NOT_FOUND");
+    }
+
+    const product = rows[0];
+    const currentPhysical = Number(product.stock || 0);
+    const currentOnline = Number(product.online_stock || 0);
+    const currentDamaged = Number(product.damaged_stock || 0);
+
+    if (cleanSource === "online") {
+      if (currentOnline < qty) {
+        throw new OperationError(
+          `Cannot mark ${qty} units as damaged from online stock (only ${currentOnline} available)`,
+          400,
+          "INSUFFICIENT_ONLINE_STOCK"
+        );
+      }
+      await connection.query(
+        "UPDATE products SET online_stock = online_stock - ?, damaged_stock = damaged_stock + ? WHERE id = ?",
+        [qty, qty, productIdNum]
+      );
+    } else {
+      if (currentPhysical < qty) {
+        throw new OperationError(
+          `Cannot mark ${qty} units as damaged from physical stock (only ${currentPhysical} available)`,
+          400,
+          "INSUFFICIENT_PHYSICAL_STOCK"
+        );
+      }
+      await connection.query(
+        "UPDATE products SET stock = stock - ?, damaged_stock = damaged_stock + ? WHERE id = ?",
+        [qty, qty, productIdNum]
+      );
+    }
+
+    await connection.query(
+      `INSERT INTO damaged_products (product_id, product_name, barcode, quantity, source, reason, notes, staff)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        productIdNum,
+        product.name,
+        product.barcode || null,
+        qty,
+        cleanSource,
+        cleanReason,
+        notes || null,
+        staffName || "Admin",
+      ]
+    );
+
+    const logReason = `Damaged / Unsellable (${cleanSource === "online" ? "Online Stock" : "Physical Stock"}): ${cleanReason}${notes ? ` - ${notes}` : ""}`;
+    await connection.query(
+      `INSERT INTO inventory_logs (product_id, product_name, barcode, type, quantity, reason, staff)
+       VALUES (?, ?, ?, 'OUT', ?, ?, ?)`,
+      [productIdNum, product.name, product.barcode || null, qty, logReason, staffName || "Admin"]
+    );
+
+    return {
+      productId: productIdNum,
+      productName: product.name,
+      quantityDamaged: qty,
+      source: cleanSource,
+      newPhysicalStock: cleanSource === "physical" ? currentPhysical - qty : currentPhysical,
+      newOnlineStock: cleanSource === "online" ? currentOnline - qty : currentOnline,
+      newDamagedStock: currentDamaged + qty,
+    };
   });
 }
 
 /** Removes stock for an order's lines and writes the matching ledger entries. */
-async function applyOrderStockOut(connection, { orderId, items, reason, receiptId }) {
+async function applyOrderStockOut(connection, { orderId, items, reason, receiptId, useOnlineStock = false }) {
+  const col = useOnlineStock ? "online_stock" : "stock";
   for (const item of items) {
     const quantity = Number(item.quantity);
     if (!Number.isInteger(quantity) || quantity <= 0) continue;
 
-    await connection.query("UPDATE products SET stock = GREATEST(stock - ?, 0) WHERE id = ?", [
+    await connection.query(`UPDATE products SET ${col} = GREATEST(${col} - ?, 0) WHERE id = ?`, [
       quantity,
       item.product_id,
     ]);
@@ -266,20 +375,138 @@ async function applyOrderStockOut(connection, { orderId, items, reason, receiptI
 }
 
 /**
- * Confirms an e-commerce payment: marks the order verified, allocates a unique
- * pickup code, and releases stock — all in one transaction so a failure can
- * never leave a paid order with no stock movement.
+ * Restores reserved online_stock for an ecom_order when it is cancelled, rejected, or expires after 3 days.
+ * Guarded by `stock_reserved = 1` so stock can never be restored twice for the same order.
  */
-async function verifyEcomPayment(pool, { orderId, verifiedBy, staffName }) {
+async function restoreEcomOrderStock(connection, { orderId, reason, staffName = "System" }) {
+  const [orders] = await connection.query(
+    "SELECT id, stock_reserved FROM ecom_orders WHERE id = ? FOR UPDATE",
+    [orderId]
+  );
+  if (orders.length === 0) return { restored: false, itemsRestored: 0 };
+
+  if (Number(orders[0].stock_reserved) !== 1) {
+    return { restored: false, itemsRestored: 0 };
+  }
+
+  const [items] = await connection.query(
+    "SELECT product_id, product_name, quantity FROM ecom_order_items WHERE order_id = ?",
+    [orderId]
+  );
+
+  for (const item of items) {
+    const qty = Number(item.quantity || 0);
+    if (qty <= 0) continue;
+
+    await connection.query(
+      "UPDATE products SET online_stock = online_stock + ? WHERE id = ?",
+      [qty, item.product_id]
+    );
+
+    await connection.query(
+      `INSERT INTO inventory_logs (product_id, product_name, type, quantity, reason, staff, receipt_id)
+       VALUES (?, ?, 'IN', ?, ?, ?, ?)`,
+      [
+        item.product_id,
+        item.product_name,
+        qty,
+        reason || `Stock Restored (Order #${orderId})`,
+        staffName,
+        orderId,
+      ]
+    );
+  }
+
+  await connection.query("UPDATE ecom_orders SET stock_reserved = 0 WHERE id = ?", [orderId]);
+  return { restored: true, itemsRestored: items.length };
+}
+
+/**
+ * Automatically cancels unpaid orders older than 3 days (past their expires_at deadline)
+ * and restores their reserved online_stock back to inventory.
+ */
+async function expireOverdueOrders(pool) {
+  try {
+    const [overdue] = await pool.query(
+      `SELECT id, customer_full_name, customer_email, total_amount
+       FROM ecom_orders
+       WHERE status = 'Pending Payment Verification'
+         AND payment_status != 'verified'
+         AND (
+           (expires_at IS NOT NULL AND expires_at < NOW())
+           OR (expires_at IS NULL AND created_at < DATE_SUB(NOW(), INTERVAL 3 DAY))
+         )`
+    );
+
+    if (!overdue || overdue.length === 0) return 0;
+
+    let expiredCount = 0;
+    for (const order of overdue) {
+      await withTransaction(pool, async (connection) => {
+        const [locked] = await connection.query(
+          "SELECT id, status, payment_status FROM ecom_orders WHERE id = ? FOR UPDATE",
+          [order.id]
+        );
+        if (
+          locked.length === 0 ||
+          locked[0].status !== "Pending Payment Verification" ||
+          locked[0].payment_status === "verified"
+        ) {
+          return;
+        }
+
+        await connection.query(
+          `UPDATE ecom_orders
+           SET status = 'Cancelled',
+               payment_status = 'rejected',
+               cancelled_reason = 'Automatically cancelled after 3-day payment deadline'
+           WHERE id = ?`,
+          [order.id]
+        );
+
+        await restoreEcomOrderStock(connection, {
+          orderId: order.id,
+          reason: `Auto-Restored Stock (Order #${order.id} Expired After 3-Day Deadline)`,
+          staffName: "System (3-Day Expiry)",
+        });
+        expiredCount += 1;
+      });
+
+      sendOrderNotificationEmail({
+        to: order.customer_email,
+        customerName: order.customer_full_name,
+        orderId: order.id,
+        status: "Cancelled",
+        totalAmount: order.total_amount,
+        notes: "3-day payment deadline expired — reserved stock returned to inventory",
+      }).catch(() => {});
+    }
+
+    if (expiredCount > 0) {
+      console.log(`[EXPIRY] Auto-cancelled ${expiredCount} overdue unpaid order(s) and restored online stock.`);
+    }
+    return expiredCount;
+  } catch (err) {
+    console.error("[EXPIRY] Failed checking overdue orders:", err.message);
+    return 0;
+  }
+}
+
+/**
+ * Confirms an e-commerce payment: marks the order verified, allocates a unique
+ * pickup code, and finalizes stock reservation (or deducts online_stock if not yet reserved).
+ */
+async function verifyEcomPayment(pool, { orderId, verifiedBy }) {
   const id = Number(orderId);
   if (!Number.isInteger(id) || id <= 0) {
     throw new OperationError("Invalid order", 400, "INVALID_ORDER");
   }
 
-  return withTransaction(pool, async (connection) => {
-    const [orders] = await connection.query("SELECT id, status, payment_status FROM ecom_orders WHERE id = ? FOR UPDATE", [
-      id,
-    ]);
+  const result = await withTransaction(pool, async (connection) => {
+    const [orders] = await connection.query(
+      "SELECT id, status, payment_status, stock_reserved, customer_full_name, customer_email, total_amount FROM ecom_orders WHERE id = ? FOR UPDATE",
+      [id]
+    );
 
     if (orders.length === 0) {
       throw new OperationError("Order not found", 404, "ORDER_NOT_FOUND");
@@ -302,9 +529,25 @@ async function verifyEcomPayment(pool, { orderId, verifiedBy, staffName }) {
       throw new OperationError("Could not allocate a pickup code", 500, "PICKUP_CODE_EXHAUSTED");
     }
 
+    const [items] = await connection.query(
+      "SELECT product_id, quantity, product_name FROM ecom_order_items WHERE order_id = ?",
+      [id]
+    );
+
+    // If stock was not already reserved at order creation, deduct from online_stock now
+    if (Number(orders[0].stock_reserved) !== 1) {
+      await applyOrderStockOut(connection, {
+        orderId: id,
+        items,
+        reason: `Ecommerce Order #${id} (Verified)`,
+        receiptId: id,
+        useOnlineStock: true,
+      });
+    }
+
     await connection.query(
       `UPDATE ecom_orders
-       SET payment_status = 'verified', status = 'Payment Verified', pickup_code = ?, verified_at = NOW()
+       SET payment_status = 'verified', status = 'Payment Verified', pickup_code = ?, verified_at = NOW(), stock_reserved = 1
        WHERE id = ?`,
       [pickupCode, id]
     );
@@ -314,20 +557,26 @@ async function verifyEcomPayment(pool, { orderId, verifiedBy, staffName }) {
       [verifiedBy ?? null, id]
     );
 
-    const [items] = await connection.query(
-      "SELECT product_id, quantity, product_name FROM ecom_order_items WHERE order_id = ?",
-      [id]
-    );
-
-    await applyOrderStockOut(connection, {
+    return {
       orderId: id,
-      items,
-      reason: `Ecommerce Order ${id}`,
-      receiptId: id,
-    });
-
-    return { orderId: id, pickupCode, itemsReleased: items.length };
+      pickupCode,
+      itemsReleased: items.length,
+      customerEmail: orders[0].customer_email,
+      customerName: orders[0].customer_full_name,
+      totalAmount: orders[0].total_amount,
+    };
   });
+
+  sendOrderNotificationEmail({
+    to: result.customerEmail,
+    customerName: result.customerName,
+    orderId: result.orderId,
+    status: "Payment Verified",
+    pickupCode: result.pickupCode,
+    totalAmount: result.totalAmount,
+  }).catch(() => {});
+
+  return result;
 }
 
 module.exports = {
@@ -338,6 +587,9 @@ module.exports = {
   withTransaction,
   runCheckout,
   runRestock,
+  recordDamagedStock,
   applyOrderStockOut,
+  restoreEcomOrderStock,
+  expireOverdueOrders,
   verifyEcomPayment,
 };

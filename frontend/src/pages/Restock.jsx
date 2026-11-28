@@ -4,17 +4,15 @@ import { api, assetUrl } from "../lib/api";
 import { BarcodeIcon, BoxIcon } from "../components/Icons";
 import { Card, PageHeader, StatusBadge, uiBtnPrimary, uiBtnSecondary } from "../components/ui/Primitives";
 
-const LOW_STOCK_THRESHOLD = 30;
-
 const peso = (value) =>
   `₱${Number(value || 0).toLocaleString("en-PH", {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`;
 
-const stockTone = (stock) => {
+const stockTone = (stock, threshold = 10) => {
   if (!stock || stock <= 0) return { label: "Out of stock", tone: "rose" };
-  if (stock <= LOW_STOCK_THRESHOLD) return { label: "Low stock", tone: "amber" };
+  if (stock <= threshold) return { label: "Low stock", tone: "amber" };
   return { label: "In stock", tone: "emerald" };
 };
 
@@ -74,7 +72,9 @@ export default function Restock() {
   const [product, setProduct] = useState(null);
   const [lookupError, setLookupError] = useState("");
 
+  const [target, setTarget] = useState("physical"); // 'physical' | 'online' | 'split'
   const [quantity, setQuantity] = useState("1");
+  const [onlineQuantity, setOnlineQuantity] = useState("1");
   const [supplier, setSupplier] = useState("");
   const [costPrice, setCostPrice] = useState("");
   const [notes, setNotes] = useState("");
@@ -116,11 +116,23 @@ export default function Restock() {
   }, [loadRestocks, loadSuppliers]);
 
   const parsedQuantity = Number(quantity);
-  const quantityValid = Number.isInteger(parsedQuantity) && parsedQuantity > 0;
+  const parsedOnlineQty = Number(onlineQuantity);
+  const addPhysical = target === "online" ? 0 : Number.isInteger(parsedQuantity) && parsedQuantity > 0 ? parsedQuantity : 0;
+  const addOnline =
+    target === "physical"
+      ? 0
+      : target === "online"
+        ? Number.isInteger(parsedQuantity) && parsedQuantity > 0
+          ? parsedQuantity
+          : 0
+        : Number.isInteger(parsedOnlineQty) && parsedOnlineQty > 0
+          ? parsedOnlineQty
+          : 0;
+
+  const quantityValid = addPhysical + addOnline > 0;
   const supplierValid = supplier.trim().length > 0;
-  const projectedStock = product
-    ? Number(product.stock || 0) + (quantityValid ? parsedQuantity : 0)
-    : 0;
+  const projectedPhysical = product ? Number(product.stock || 0) + addPhysical : 0;
+  const projectedOnline = product ? Number(product.online_stock || 0) + addOnline : 0;
 
   const handleBarcodeSearch = useCallback(async () => {
     const code = barcode.trim();
@@ -156,6 +168,7 @@ export default function Restock() {
   const resetForm = () => {
     setBarcode("");
     setQuantity("1");
+    setOnlineQuantity("1");
     setSupplier("");
     setCostPrice("");
     setNotes("");
@@ -165,7 +178,7 @@ export default function Restock() {
   const printReceipt = (receiptData, receiptWindow) => {
     if (!receiptWindow) return false;
 
-    const { product: item, quantity: qty, supplier: vendor, costPrice: cost, notes: memo } = receiptData;
+    const { product: item, addPhysical: physAdded, addOnline: onlAdded, supplier: vendor, costPrice: cost, notes: memo } = receiptData;
     const today = new Date().toLocaleString();
     const escapeHtml = (value) =>
       String(value ?? "")
@@ -196,13 +209,15 @@ export default function Restock() {
         <body>
           <div class="receipt">
             <h2 class="title">Restock Receipt</h2>
-            <p class="subtitle">Stock update record</p>
+            <p class="subtitle">LCCB Bookstore Inventory Record</p>
             <div class="row"><span class="label">Product</span><span class="value">${escapeHtml(item.name)}</span></div>
             <div class="row"><span class="label">Barcode</span><span class="value">${escapeHtml(item.barcode)}</span></div>
-            <div class="row"><span class="label">Qty Added</span><span class="value">${escapeHtml(qty)}</span></div>
+            <div class="row"><span class="label">Physical Added</span><span class="value">+${escapeHtml(physAdded)}</span></div>
+            <div class="row"><span class="label">Online Added</span><span class="value">+${escapeHtml(onlAdded)}</span></div>
             <div class="row"><span class="label">Supplier</span><span class="value">${escapeHtml(vendor || "N/A")}</span></div>
             <div class="row"><span class="label">Cost Price</span><span class="value">${cost ? peso(cost) : "N/A"}</span></div>
-            <div class="row"><span class="label">Stock After</span><span class="value">${escapeHtml(Number(item.stock || 0) + Number(qty))}</span></div>
+            <div class="row"><span class="label">Physical After</span><span class="value">${escapeHtml(Number(item.stock || 0) + Number(physAdded))}</span></div>
+            <div class="row"><span class="label">Online After</span><span class="value">${escapeHtml(Number(item.online_stock || 0) + Number(onlAdded))}</span></div>
             <div class="divider"></div>
             ${memo ? `<div class="notes">${escapeHtml(memo)}</div>` : ""}
             <div class="footer">${escapeHtml(today)}</div>
@@ -241,7 +256,8 @@ export default function Restock() {
 
     const receiptData = {
       product,
-      quantity: parsedQuantity,
+      addPhysical,
+      addOnline,
       supplier: supplier.trim(),
       costPrice,
       notes,
@@ -256,7 +272,9 @@ export default function Restock() {
     try {
       const data = await api.post("/products/restock", {
         productId: product.id,
-        amount: parsedQuantity,
+        amount: target === "online" ? addOnline : addPhysical,
+        onlineAmount: addOnline,
+        target,
         supplier: supplier.trim(),
         costPrice,
         notes,
@@ -270,9 +288,12 @@ export default function Restock() {
       resetForm();
       setSuccess({
         productName: receiptData.product.name,
-        added: parsedQuantity,
+        addedPhysical: addPhysical,
+        addedOnline: addOnline,
         previousStock: Number(data.previousStock ?? receiptData.product.stock ?? 0),
         newStock: Number(data.newStock ?? 0),
+        previousOnlineStock: Number(data.previousOnlineStock ?? receiptData.product.online_stock ?? 0),
+        newOnlineStock: Number(data.newOnlineStock ?? 0),
         printed,
       });
 
@@ -295,14 +316,14 @@ export default function Restock() {
     return { units, suppliers: supplierNames.size, count: restocks.length };
   }, [restocks]);
 
-  const tone = product ? stockTone(Number(product.stock || 0)) : null;
+  const tone = product ? stockTone(Number(product.stock || 0), Number(product.low_stock_threshold || 10)) : null;
 
   return (
     <Layout title="Restock">
       <div className="p-4 sm:p-6 space-y-5 max-w-[1400px] mx-auto">
         <PageHeader
           title="Restock"
-          subtitle="Scan a barcode, record the delivery, and update stock levels"
+          subtitle="Scan a barcode, allocate units to Physical Bookstore or Online Storefront stock, and record the delivery"
           actions={
             stats.count > 0 && (
               <div className="flex gap-2.5">
@@ -342,12 +363,19 @@ export default function Restock() {
             className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900"
           >
             <p className="font-medium">
-              Restocked <span className="font-semibold">{success.productName}</span> by{" "}
-              <span className="font-semibold">+{success.added}</span> units
-              <span className="text-emerald-700 tabular-nums">
-                {" "}
-                &middot; stock {success.previousStock} &rarr; {success.newStock}
-              </span>
+              Restocked <span className="font-semibold">{success.productName}</span>
+              {success.addedPhysical > 0 && (
+                <span className="text-emerald-800 tabular-nums">
+                  {" "}
+                  &middot; Physical: {success.previousStock} &rarr; {success.newStock} (+{success.addedPhysical})
+                </span>
+              )}
+              {success.addedOnline > 0 && (
+                <span className="text-indigo-800 tabular-nums">
+                  {" "}
+                  &middot; Online: {success.previousOnlineStock} &rarr; {success.newOnlineStock} (+{success.addedOnline})
+                </span>
+              )}
             </p>
             {!success.printed && (
               <p className="text-xs font-medium text-amber-700">
@@ -435,7 +463,7 @@ export default function Restock() {
                       <StatusBadge tone={tone.tone}>{tone.label}</StatusBadge>
                     </div>
 
-                    <dl className="mt-3 grid grid-cols-2 gap-x-6 gap-y-2.5 text-sm">
+                    <dl className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-x-6 gap-y-2.5 text-sm">
                       <div>
                         <dt className="text-xs font-medium uppercase tracking-wider text-slate-400">
                           Category
@@ -446,27 +474,9 @@ export default function Restock() {
                       </div>
                       <div>
                         <dt className="text-xs font-medium uppercase tracking-wider text-slate-400">
-                          Size
-                        </dt>
-                        <dd className="mt-0.5 font-medium text-slate-800">
-                          {product.size && !["n/a", "na", "none", "null", "undefined", "-"].includes(String(product.size).trim().toLowerCase())
-                            ? String(product.size).trim()
-                            : ""}
-                        </dd>
-                      </div>
-                      <div className="col-span-2">
-                        <dt className="text-xs font-medium uppercase tracking-wider text-slate-400">
                           Barcode
                         </dt>
                         <dd className="mt-0.5 font-mono text-sm text-slate-800">{product.barcode}</dd>
-                      </div>
-                      <div>
-                        <dt className="text-xs font-medium uppercase tracking-wider text-slate-400">
-                          Current stock
-                        </dt>
-                        <dd className="mt-0.5 text-lg font-bold leading-none text-slate-900 tabular-nums">
-                          {product.stock}
-                        </dd>
                       </div>
                       <div>
                         <dt className="text-xs font-medium uppercase tracking-wider text-slate-400">
@@ -476,6 +486,30 @@ export default function Restock() {
                           {peso(product.price)}
                         </dd>
                       </div>
+                      <div>
+                        <dt className="text-xs font-medium uppercase tracking-wider text-slate-400">
+                          Physical Stock (POS)
+                        </dt>
+                        <dd className="mt-0.5 text-lg font-bold leading-none text-slate-900 tabular-nums">
+                          {product.stock}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium uppercase tracking-wider text-slate-400">
+                          Online Stock (E-Com)
+                        </dt>
+                        <dd className="mt-0.5 text-lg font-bold leading-none text-indigo-600 tabular-nums">
+                          {product.online_stock ?? 0}
+                        </dd>
+                      </div>
+                      <div>
+                        <dt className="text-xs font-medium uppercase tracking-wider text-slate-400">
+                          Damaged Units
+                        </dt>
+                        <dd className="mt-0.5 text-lg font-bold leading-none text-rose-600 tabular-nums">
+                          {product.damaged_stock ?? 0}
+                        </dd>
+                      </div>
                     </dl>
                   </div>
                 </div>
@@ -483,19 +517,45 @@ export default function Restock() {
             </SectionCard>
 
             <SectionCard
-              title="Delivery details"
-              subtitle="Supplier is required so stock can be traced back to a source"
+              title="Delivery & Stock Allocation"
+              subtitle="Choose whether to allocate incoming units to Physical Bookstore Stock, Online Stock, or both"
             >
+              <div className="mb-4">
+                <span className="block text-sm font-medium text-slate-700 mb-2">
+                  Inventory Pool Destination
+                </span>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  {[
+                    { key: "physical", label: "Physical Store Stock", desc: "Walk-in POS sales" },
+                    { key: "online", label: "Online Storefront Stock", desc: "E-commerce pre-orders" },
+                    { key: "split", label: "Split Allocation", desc: "Add to both pools" },
+                  ].map((opt) => (
+                    <button
+                      key={opt.key}
+                      type="button"
+                      onClick={() => setTarget(opt.key)}
+                      className={`p-3 rounded-xl border text-left transition ${
+                        target === opt.key
+                          ? "border-blue-600 bg-blue-50/60 ring-1 ring-blue-600"
+                          : "border-slate-200 bg-white hover:bg-slate-50"
+                      }`}
+                    >
+                      <p className="text-sm font-semibold text-slate-900">{opt.label}</p>
+                      <p className="text-xs text-slate-500 mt-0.5">{opt.desc}</p>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
               <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
                 <Field
-                  label="Quantity to add"
+                  label={
+                    target === "online"
+                      ? "Online Quantity to Add"
+                      : "Physical Quantity to Add"
+                  }
                   htmlFor="restock-quantity"
                   required
-                  error={
-                    quantity !== "" && !quantityValid
-                      ? "Enter a whole number of at least 1."
-                      : ""
-                  }
                 >
                   <div className="flex items-stretch gap-2">
                     <button
@@ -529,6 +589,25 @@ export default function Restock() {
                     </button>
                   </div>
                 </Field>
+
+                {target === "split" && (
+                  <Field
+                    label="Online Quantity to Add"
+                    htmlFor="restock-online-quantity"
+                    required
+                  >
+                    <input
+                      id="restock-online-quantity"
+                      type="number"
+                      min="1"
+                      step="1"
+                      disabled={!product}
+                      value={onlineQuantity}
+                      onChange={(e) => setOnlineQuantity(e.target.value)}
+                      className={`${controlClass} text-center text-base font-semibold tabular-nums`}
+                    />
+                  </Field>
+                )}
 
                 <Field
                   label="Supplier"
@@ -565,11 +644,6 @@ export default function Restock() {
                             key={name}
                             type="button"
                             onClick={() => setSupplier(name)}
-                            title={
-                              entry.times_used > 1
-                                ? `${name} - used ${entry.times_used} times`
-                                : name
-                            }
                             className={`rounded-full px-2.5 py-0.5 text-xs font-medium transition ${
                               active
                                 ? "bg-blue-600 text-white"
@@ -605,23 +679,28 @@ export default function Restock() {
                 <Field label="Notes" htmlFor="restock-notes" hint="Optional">
                   <textarea
                     id="restock-notes"
-                    rows={3}
+                    rows={2}
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}
-                    placeholder="Invoice number, condition, or anything worth remembering"
+                    placeholder="Invoice number, condition, or batch details"
                     className={`${controlClass} resize-y`}
                   />
                 </Field>
               </div>
 
               {product && (
-                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 px-4 py-3 border border-slate-200/80">
-                  <p className="text-sm text-slate-600">Stock after restock</p>
-                  <p className="text-sm font-semibold text-slate-900 tabular-nums">
-                    {product.stock}
-                    <span className="px-1.5 text-slate-400">&rarr;</span>
-                    <span className="text-blue-600">{projectedStock}</span>
-                  </p>
+                <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 px-4 py-3 border border-slate-200/80 text-sm">
+                  <span className="text-slate-600">Projected Stock After Restock</span>
+                  <div className="flex flex-wrap items-center gap-4 font-semibold tabular-nums">
+                    <span>
+                      Physical: {product.stock} &rarr;{" "}
+                      <span className="text-blue-600">{projectedPhysical}</span>
+                    </span>
+                    <span>
+                      Online: {product.online_stock ?? 0} &rarr;{" "}
+                      <span className="text-indigo-600">{projectedOnline}</span>
+                    </span>
+                  </div>
                 </div>
               )}
 
@@ -707,11 +786,8 @@ export default function Restock() {
                         )}
                       </div>
 
-                      {row.previous_stock != null && row.new_stock != null && (
-                        <p className="mt-2 text-xs font-medium text-slate-500 tabular-nums">
-                          {row.previous_stock} &rarr;{" "}
-                          <span className="font-semibold text-slate-900">{row.new_stock}</span> units
-                        </p>
+                      {row.notes && (
+                        <p className="mt-1.5 text-xs text-slate-500">{row.notes}</p>
                       )}
                     </li>
                   ))}

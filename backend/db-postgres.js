@@ -70,6 +70,7 @@ const ID_TABLES = new Set([
   "ecom_carts",
   "ecom_cart_items",
   "otp_codes",
+  "damaged_products",
 ]);
 
 function replacePlaceholders(sql, params = []) {
@@ -252,6 +253,7 @@ function wrapClient(client) {
 }
 
 const promisePool = {
+  dialect: "postgres",
   async query(sql, params = []) {
     return wrapClient(pool).query(sql, params);
   },

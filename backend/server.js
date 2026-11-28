@@ -12,6 +12,8 @@ const { promisePool, verifyConnection } = require("./db");
 const { getSecret } = require("./lib/tokens");
 const { apiLimiter } = require("./middleware/rateLimiters");
 const { getProductPublicUrl, isSupabaseStorageEnabled } = require("./lib/objectStorage");
+const { ensureSchemaUpgrades } = require("./lib/schemaUpgrade");
+const { expireOverdueOrders } = require("./lib/operations");
 
 const authRoutes = require("./routes/authRoutes");
 const productRoutes = require("./routes/productRoutes");
@@ -181,6 +183,18 @@ app.use((error, req, res, next) => {
 const start = async () => {
   const reachable = await verifyConnection({ exitOnFailure: isProduction });
   if (!reachable && isProduction) return; // verifyConnection already exited
+
+  if (reachable) {
+    try {
+      await ensureSchemaUpgrades(promisePool);
+      await expireOverdueOrders(promisePool);
+      setInterval(() => {
+        expireOverdueOrders(promisePool).catch(() => {});
+      }, 60_000).unref();
+    } catch (upgradeError) {
+      console.error("[WARN] Schema upgrade or expiry check failed:", upgradeError.message);
+    }
+  }
 
   const server = app.listen(PORT, () => {
     console.log(`[OK] Server running on http://localhost:${PORT} (${isProduction ? "production" : "development"})`);

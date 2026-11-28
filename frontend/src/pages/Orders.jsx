@@ -1,5 +1,5 @@
 import React, { useEffect, useState, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import Layout from "./Layout";
 import { api } from "../lib/api";
 import {
@@ -24,6 +24,7 @@ import {
   ToastStack,
   uiBtnPrimary,
   uiBtnSecondary,
+  uiInputClass,
 } from "../components/ui/Primitives";
 
 const STATUS_CONFIG = {
@@ -33,7 +34,7 @@ const STATUS_CONFIG = {
   ready_for_pickup: { label: "Ready for Pickup", tone: "emerald" },
   completed: { label: "Completed", tone: "slate" },
   rejected: { label: "Rejected", tone: "rose" },
-  cancelled: { label: "Cancelled", tone: "slate" },
+  cancelled: { label: "Cancelled / Expired", tone: "slate" },
 };
 
 const STATUS_FILTERS = [
@@ -44,7 +45,7 @@ const STATUS_FILTERS = [
   { key: "ready_for_pickup", label: "Ready for Pickup" },
   { key: "completed", label: "Completed" },
   { key: "rejected", label: "Rejected" },
-  { key: "cancelled", label: "Cancelled" },
+  { key: "cancelled", label: "Cancelled / Expired" },
 ];
 
 const formatCurrency = (value) =>
@@ -54,10 +55,11 @@ const formatCurrency = (value) =>
   })}`;
 
 export default function Orders() {
+  const [searchParams, setSearchParams] = useSearchParams();
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
+  const [statusFilter, setStatusFilter] = useState(searchParams.get("status") || "all");
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [showDetail, setShowDetail] = useState(false);
   const [showReceipt, setShowReceipt] = useState(null);
@@ -67,6 +69,12 @@ export default function Orders() {
   const [confirmAction, setConfirmAction] = useState(null);
   const [notifications, setNotifications] = useState([]);
   const [currentPage, setCurrentPage] = useState(1);
+
+  // Pickup Code Verification state
+  const [pickupCodeInput, setPickupCodeInput] = useState("");
+  const [verifyingPickup, setVerifyingPickup] = useState(false);
+  const [verifiedPickupOrder, setVerifiedPickupOrder] = useState(null);
+
   const itemsPerPage = 10;
   const navigate = useNavigate();
 
@@ -81,6 +89,14 @@ export default function Orders() {
   useEffect(() => {
     if (!localStorage.getItem("user")) navigate("/");
   }, [navigate]);
+
+  useEffect(() => {
+    const paramStatus = searchParams.get("status");
+    if (paramStatus && STATUS_FILTERS.some((s) => s.key === paramStatus)) {
+      setStatusFilter(paramStatus);
+      setCurrentPage(1);
+    }
+  }, [searchParams]);
 
   const loadOrders = async () => {
     try {
@@ -156,6 +172,45 @@ export default function Orders() {
     setTimeout(() => setNotifications((prev) => prev.filter((n) => n.id !== id)), 5000);
   };
 
+  const handleVerifyPickupCode = async (e) => {
+    e?.preventDefault();
+    const code = pickupCodeInput.trim().toUpperCase();
+    if (!code) {
+      addNotification("Enter a 6-character pickup verification code", "error");
+      return;
+    }
+    setVerifyingPickup(true);
+    try {
+      const data = await api.post("/orders/verify-pickup", { pickupCode: code });
+      if (data.success && data.order) {
+        setVerifiedPickupOrder(data.order);
+        addNotification(data.message || "Pickup code verified!", "success");
+      } else {
+        addNotification(data.message || "Invalid pickup code", "error");
+      }
+    } catch (err) {
+      addNotification(err.message || "Invalid pickup code", "error");
+    } finally {
+      setVerifyingPickup(false);
+    }
+  };
+
+  const handleCompletePickupCode = async (code) => {
+    try {
+      const data = await api.post("/orders/complete-pickup", { pickupCode: code });
+      if (data.success) {
+        addNotification(data.message || "Order marked as Completed!", "success");
+        setVerifiedPickupOrder(null);
+        setPickupCodeInput("");
+        loadOrders();
+      } else {
+        addNotification(data.message || "Could not complete pickup", "error");
+      }
+    } catch (err) {
+      addNotification(err.message || "Could not complete pickup", "error");
+    }
+  };
+
   const filtered = useMemo(() => {
     return orders.filter((o) => {
       if (statusFilter !== "all" && o.order_status !== statusFilter) return false;
@@ -163,7 +218,8 @@ export default function Orders() {
         const s = search.toLowerCase();
         return (
           o.order_number?.toLowerCase().includes(s) ||
-          o.customer_name?.toLowerCase().includes(s)
+          o.customer_name?.toLowerCase().includes(s) ||
+          o.pickup_code?.toLowerCase().includes(s)
         );
       }
       return true;
@@ -188,6 +244,9 @@ export default function Orders() {
 
   const showOrdersByStatus = (status) => {
     setStatusFilter(status);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set("status", status);
+    setSearchParams(nextParams, { replace: true });
     setSearch("");
     setCurrentPage(1);
     setShowDetail(false);
@@ -221,7 +280,10 @@ export default function Orders() {
         verified_by: user?.id || null,
       });
       if (data.success) {
-        addNotification("Payment verified successfully", "success");
+        addNotification(
+          `Payment verified! Pickup Code: ${data.pickup_code || "Generated"}`,
+          "success"
+        );
         loadOrders();
         showOrdersByStatus("verified");
       } else {
@@ -237,7 +299,7 @@ export default function Orders() {
     try {
       const data = await api.put(`/orders/orders/${orderId}/reject-payment?source=${source}`);
       if (data.success) {
-        addNotification("Payment rejected", "success");
+        addNotification("Payment rejected and reserved online stock restored", "success");
         loadOrders();
         showOrdersByStatus("rejected");
       } else {
@@ -300,9 +362,43 @@ export default function Orders() {
 
       <div className="p-4 sm:p-6 space-y-5 max-w-[1600px] mx-auto">
         <PageHeader
-          title="Online Orders"
-          subtitle="Verify payments, prepare campus pickups, and track order statuses"
+          title="Online Orders (Campus Pickup Only)"
+          subtitle="Verify payments within the 3-day deadline, prepare items, and verify customer pickup codes"
         />
+
+        {/* PICKUP VERIFICATION BAR */}
+        <Card className="p-4 bg-gradient-to-r from-blue-50/80 via-indigo-50/50 to-white border-blue-200/80">
+          <form
+            onSubmit={handleVerifyPickupCode}
+            className="flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+          >
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Pickup Verification Code Checker
+              </h2>
+              <p className="text-xs text-slate-600 mt-0.5">
+                Confirm the customer&apos;s identity at the bookstore counter by entering their 6-character Pickup Code
+              </p>
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="text"
+                maxLength={10}
+                value={pickupCodeInput}
+                onChange={(e) => setPickupCodeInput(e.target.value.toUpperCase())}
+                placeholder="Enter Code (e.g. 7K9P2M)"
+                className={`${uiInputClass} w-48 font-mono font-bold uppercase tracking-widest text-center`}
+              />
+              <button
+                type="submit"
+                disabled={verifyingPickup}
+                className={`${uiBtnPrimary} whitespace-nowrap`}
+              >
+                {verifyingPickup ? "Checking..." : "Verify Pickup Code"}
+              </button>
+            </div>
+          </form>
+        </Card>
 
         {/* FILTER BAR + TABS */}
         <Card className="p-4 space-y-3.5">
@@ -315,6 +411,9 @@ export default function Orders() {
                   type="button"
                   onClick={() => {
                     setStatusFilter(sf.key);
+                    const nextParams = new URLSearchParams(searchParams);
+                    nextParams.set("status", sf.key);
+                    setSearchParams(nextParams, { replace: true });
                     setCurrentPage(1);
                   }}
                   className={`inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-semibold transition ${
@@ -340,7 +439,7 @@ export default function Orders() {
             <SearchIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
-              placeholder="Search by Order ID or Customer Name..."
+              placeholder="Search by Order ID, Customer Name, or Pickup Code..."
               className="w-full h-10 pl-10 pr-9 rounded-xl border border-slate-200 bg-slate-50/70 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
               value={search}
               onChange={(e) => {
@@ -377,7 +476,7 @@ export default function Orders() {
                     Customer
                   </th>
                   <th className="text-left px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Date
+                    Date / 3-Day Deadline
                   </th>
                   <th className="text-left px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
                     Products
@@ -386,7 +485,7 @@ export default function Orders() {
                     Total
                   </th>
                   <th className="text-left px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
-                    Payment
+                    Pickup Code
                   </th>
                   <th className="text-left px-5 py-3 text-xs font-semibold uppercase tracking-wider text-slate-500">
                     Status
@@ -414,7 +513,7 @@ export default function Orders() {
                       tone: "slate",
                     };
                     return (
-                      <tr key={order.id} className="hover:bg-slate-50/80 transition">
+                      <tr key={`${order.source}-${order.id}`} className="hover:bg-slate-50/80 transition">
                         <td className="px-5 py-3.5 font-mono text-xs sm:text-sm font-semibold text-blue-700 whitespace-nowrap">
                           <span className="inline-flex items-center gap-1.5">
                             {order.source === "ecom" && (
@@ -430,7 +529,12 @@ export default function Orders() {
                           <p className="text-xs text-slate-400">{order.customer_email}</p>
                         </td>
                         <td className="px-5 py-3.5 text-slate-600 text-xs whitespace-nowrap">
-                          {formatDate(order.created_at)}
+                          <div>{formatDate(order.created_at)}</div>
+                          {order.order_status === "pending_payment" && order.expires_at && (
+                            <div className="text-[11px] font-medium text-amber-700 mt-0.5">
+                              Expires: {formatDate(order.expires_at)}
+                            </div>
+                          )}
                         </td>
                         <td className="px-5 py-3.5 text-slate-600 text-xs max-w-[200px] truncate">
                           {order.product_names || "—"}
@@ -439,14 +543,13 @@ export default function Orders() {
                           {formatCurrency(order.total_amount)}
                         </td>
                         <td className="px-5 py-3.5 whitespace-nowrap">
-                          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 uppercase">
-                            {order.payment_method === "gcash" ? (
-                              <CreditCardIcon className="w-3.5 h-3.5 text-blue-500" />
-                            ) : (
-                              <BuildingBankIcon className="w-3.5 h-3.5 text-slate-400" />
-                            )}
-                            {order.payment_method}
-                          </span>
+                          {order.pickup_code ? (
+                            <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 font-mono text-xs font-bold tracking-wider">
+                              {order.pickup_code}
+                            </span>
+                          ) : (
+                            <span className="text-xs text-slate-400">Pending verify</span>
+                          )}
                         </td>
                         <td className="px-5 py-3.5 whitespace-nowrap">
                           <StatusBadge tone={statusCfg.tone}>{statusCfg.label}</StatusBadge>
@@ -491,6 +594,104 @@ export default function Orders() {
         </Card>
       </div>
 
+      {/* PICKUP VERIFICATION RESULT MODAL */}
+      <Modal
+        open={Boolean(verifiedPickupOrder)}
+        onClose={() => setVerifiedPickupOrder(null)}
+        title={verifiedPickupOrder ? `Pickup Verification · ${verifiedPickupOrder.order_number}` : "Pickup Verification"}
+        subtitle="Confirm customer identity and release reserved items"
+        size="md"
+        footer={
+          <>
+            <button
+              type="button"
+              onClick={() => setVerifiedPickupOrder(null)}
+              className={uiBtnSecondary}
+            >
+              Close
+            </button>
+            {verifiedPickupOrder &&
+              verifiedPickupOrder.order_status !== "completed" &&
+              verifiedPickupOrder.order_status !== "rejected" &&
+              verifiedPickupOrder.order_status !== "cancelled" && (
+                <button
+                  type="button"
+                  onClick={() => handleCompletePickupCode(verifiedPickupOrder.pickup_code)}
+                  className="inline-flex items-center justify-center gap-2 h-10 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition"
+                >
+                  <CheckIcon className="w-4 h-4" />
+                  Confirm Identity &amp; Complete Pickup
+                </button>
+              )}
+          </>
+        }
+      >
+        {verifiedPickupOrder && (
+          <div className="space-y-4">
+            <div className="rounded-2xl bg-indigo-50 border border-indigo-200 p-4 text-center">
+              <p className="text-xs font-bold uppercase tracking-wider text-indigo-600 mb-1">
+                Verified Pickup Code
+              </p>
+              <p className="text-3xl font-mono font-extrabold tracking-[0.25em] text-indigo-900">
+                {verifiedPickupOrder.pickup_code}
+              </p>
+              <div className="mt-2">
+                <StatusBadge tone={STATUS_CONFIG[verifiedPickupOrder.order_status]?.tone || "blue"}>
+                  {STATUS_CONFIG[verifiedPickupOrder.order_status]?.label || verifiedPickupOrder.order_status}
+                </StatusBadge>
+              </div>
+            </div>
+
+            <div className="bg-slate-50 rounded-xl p-3.5 border border-slate-200 text-sm space-y-1">
+              <p>
+                <span className="text-slate-500">Customer:</span>{" "}
+                <strong className="text-slate-900">{verifiedPickupOrder.customer_name}</strong>
+              </p>
+              <p>
+                <span className="text-slate-500">Email:</span>{" "}
+                <span className="text-slate-800">{verifiedPickupOrder.customer_email}</span>
+              </p>
+              <p>
+                <span className="text-slate-500">Contact:</span>{" "}
+                <span className="text-slate-800">{verifiedPickupOrder.customer_contact || "—"}</span>
+              </p>
+              <p>
+                <span className="text-slate-500">Total Paid:</span>{" "}
+                <strong className="text-blue-600">{formatCurrency(verifiedPickupOrder.total_amount)}</strong>
+              </p>
+            </div>
+
+            {verifiedPickupOrder.items && verifiedPickupOrder.items.length > 0 && (
+              <div className="border border-slate-200 rounded-xl overflow-hidden">
+                <table className="w-full text-sm">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-xs uppercase text-slate-500">
+                    <tr>
+                      <th className="text-left px-3 py-2">Item</th>
+                      <th className="text-right px-3 py-2">Qty</th>
+                      <th className="text-right px-3 py-2">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {verifiedPickupOrder.items.map((item) => (
+                      <tr key={item.id}>
+                        <td className="px-3 py-2 font-medium text-slate-900">
+                          {item.product_name}
+                          {item.selected_size ? ` (${item.selected_size})` : ""}
+                        </td>
+                        <td className="px-3 py-2 text-right tabular-nums">{item.quantity}</td>
+                        <td className="px-3 py-2 text-right font-semibold tabular-nums">
+                          {formatCurrency(item.total)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        )}
+      </Modal>
+
       {/* ORDER DETAIL MODAL */}
       <Modal
         open={Boolean(showDetail && selectedOrder)}
@@ -522,13 +723,32 @@ export default function Orders() {
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-500">Payment:</span>{" "}
-                  <span className="font-semibold uppercase text-slate-800">
-                    {selectedOrder.payment_method}
+                  <span className="text-slate-500">Fulfillment:</span>{" "}
+                  <span className="font-semibold text-emerald-700">
+                    Campus Pickup Only (LCCB Bookstore)
                   </span>
                 </div>
               </div>
             </div>
+
+            {/* 3-Day Payment Deadline / Stock Reservation Banner */}
+            {selectedOrder.order_status === "pending_payment" && selectedOrder.expires_at && (
+              <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-xs text-amber-900 space-y-1">
+                <p className="font-bold uppercase tracking-wider text-amber-800">
+                  3-Day Payment Deadline &amp; Stock Reservation Active
+                </p>
+                <p>
+                  Online stock is currently reserved for this order. If unpaid by{" "}
+                  <strong>{formatDate(selectedOrder.expires_at)}</strong>, this order will automatically cancel and return its reserved stock to online inventory.
+                </p>
+              </div>
+            )}
+
+            {selectedOrder.cancelled_reason && (
+              <div className="bg-rose-50 border border-rose-200 rounded-xl p-4 text-xs text-rose-800">
+                <strong>Cancellation / Rejection Note:</strong> {selectedOrder.cancelled_reason} (Reserved stock automatically restored to inventory).
+              </div>
+            )}
 
             {selectedOrder.reference_number && (
               <div className="bg-blue-50/80 border border-blue-200/70 rounded-xl p-4">
@@ -553,12 +773,12 @@ export default function Orders() {
               </StatusBadge>
               {selectedOrder.pickup_code && (
                 <div className="mt-3 bg-indigo-50/70 rounded-xl p-4 border border-indigo-200/70">
-                  <p className="text-xs font-semibold text-indigo-700 mb-1">Pickup Code</p>
+                  <p className="text-xs font-semibold text-indigo-700 mb-1">Pickup Verification Code</p>
                   <p className="text-2xl font-mono font-bold tracking-[0.28em] text-indigo-800">
                     {selectedOrder.pickup_code}
                   </p>
                   <p className="text-xs text-slate-500 mt-1">
-                    Show this to the customer when they collect their order.
+                    Verify this code when the customer collects their order at the LCCB Bookstore counter.
                   </p>
                 </div>
               )}
@@ -596,7 +816,10 @@ export default function Orders() {
                     {(selectedOrder.items || []).map((item) => (
                       <tr key={item.id}>
                         <td className="px-3.5 py-2.5">
-                          <p className="font-medium text-slate-900">{item.product_name}</p>
+                          <p className="font-medium text-slate-900">
+                            {item.product_name}
+                            {item.selected_size ? ` (${item.selected_size})` : ""}
+                          </p>
                           {item.barcode && (
                             <p className="text-xs text-slate-400 font-mono">
                               Barcode: {item.barcode}
@@ -629,15 +852,6 @@ export default function Orders() {
               </div>
             </div>
 
-            {selectedOrder.notes && (
-              <div className="bg-amber-50 border border-amber-200/80 rounded-xl p-4">
-                <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-700 mb-1">
-                  Notes
-                </h3>
-                <p className="text-sm text-amber-900">{selectedOrder.notes}</p>
-              </div>
-            )}
-
             <div className="flex flex-wrap gap-2.5 pt-3 border-t border-slate-100">
               {selectedOrder.order_status === "pending_payment" ? (
                 <>
@@ -667,7 +881,7 @@ export default function Orders() {
                     className="inline-flex items-center gap-1.5 h-10 px-4 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold transition"
                   >
                     <XIcon className="w-4 h-4" />
-                    Reject Payment
+                    Reject &amp; Restore Stock
                   </button>
                 </>
               ) : (
@@ -756,16 +970,16 @@ export default function Orders() {
         title="Confirm Action"
         message={
           confirmAction?.type === "verify"
-            ? "Are you sure you want to verify this payment? This will mark the order as verified."
+            ? "Are you sure you want to verify this payment? This will generate the customer's Pickup Code and send an email notification."
             : confirmAction?.type === "reject"
-            ? "Are you sure you want to reject this payment? This action cannot be undone."
-            : `Are you sure you want to change the status to "${STATUS_CONFIG[confirmAction?.status]?.label}"?`
+            ? "Are you sure you want to reject this payment? Reserved online stock will be automatically restored to inventory."
+            : `Are you sure you want to change the status to "${STATUS_CONFIG[confirmAction?.status]?.label}"? The customer will be notified automatically.`
         }
         confirmLabel={
           confirmAction?.type === "verify"
             ? "Verify Payment"
             : confirmAction?.type === "reject"
-            ? "Reject"
+            ? "Reject & Restore Stock"
             : "Confirm"
         }
         tone={confirmAction?.type === "reject" ? "danger" : "blue"}

@@ -26,14 +26,6 @@ import {
   ResponsiveContainer,
 } from "recharts";
 
-const CHART_TOOLTIP_STYLE = {
-  borderRadius: 12,
-  border: "1px solid #e2e8f0",
-  boxShadow: "0 10px 25px rgba(15, 23, 42, 0.08)",
-  fontSize: 13,
-  padding: "8px 12px",
-};
-
 const STATUS_MAP = {
   pending_payment: { label: "Pending Payment", tone: "amber" },
   verified: { label: "Verified", tone: "blue" },
@@ -234,6 +226,16 @@ export default function AdminDashboard() {
 
   const activeNotifications = notifications.filter((n) => n.count > 0);
 
+  const handleAlertClick = (type) => {
+    if (type === "low_stock") navigate("/stock?filter=low");
+    else if (type === "out_of_stock") navigate("/stock?filter=out");
+    else if (type === "damaged_stock") navigate("/stock?filter=damaged");
+    else if (type === "pending_payment" || type === "new_orders") navigate("/orders?status=pending_payment");
+    else if (type === "pending_preparation") navigate("/orders?status=verified");
+    else if (type === "ready_for_pickup") navigate("/orders?status=ready_for_pickup");
+    else navigate("/orders");
+  };
+
   if (loading) {
     return (
       <Layout title="Dashboard">
@@ -247,15 +249,23 @@ export default function AdminDashboard() {
       <div className="p-4 sm:p-6 space-y-6 max-w-[1600px] mx-auto">
         <PageHeader
           title="Overview"
-          subtitle="Storefront orders, inventory health, and daily POS activity"
+          subtitle="Click any statistic card or alert below to inspect filtered inventory and orders"
           actions={
-            <Link
-              to="/dashboard"
-              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm shadow-blue-600/15 transition"
-            >
-              Open POS Terminal
-              <ArrowRightIcon className="w-4 h-4" />
-            </Link>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <Link
+                to="/stock"
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition"
+              >
+                Manage Inventory
+              </Link>
+              <Link
+                to="/dashboard"
+                className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-sm shadow-blue-600/15 transition"
+              >
+                Open POS Terminal
+                <ArrowRightIcon className="w-4 h-4" />
+              </Link>
+            </div>
           }
         />
 
@@ -266,65 +276,154 @@ export default function AdminDashboard() {
           </div>
         )}
 
-        {/* SUMMARY CARDS */}
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-4">
+        {/* CLICKABLE SUMMARY CARDS */}
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
           <StatCard
             label="Total Products"
             value={loading ? "—" : stats?.total_products ?? "—"}
+            hint="Click to view all items"
             icon={PackageIcon}
             tone="blue"
+            onClick={() => navigate("/stock?filter=all")}
           />
           <StatCard
             label="Categories"
             value={loading ? "—" : stats?.total_categories ?? "—"}
+            hint="Click to browse catalog"
             icon={TagsIcon}
             tone="indigo"
+            onClick={() => navigate("/stock?filter=all")}
           />
           <StatCard
-            label="Low Stock"
+            label={`Low Stock (≤${stats?.low_stock_threshold ?? 10})`}
             value={loading ? "—" : stats?.low_stock ?? "—"}
+            hint="Click to restock items"
             icon={AlertTriangleIcon}
             tone="amber"
+            onClick={() => navigate("/stock?filter=low")}
+          />
+          <StatCard
+            label="Damaged Units"
+            value={loading ? "—" : stats?.damaged_units ?? 0}
+            hint={`${stats?.damaged_products ?? 0} affected item(s)`}
+            icon={AlertTriangleIcon}
+            tone="rose"
+            onClick={() => navigate("/stock?filter=damaged")}
           />
           <StatCard
             label="Pending Orders"
             value={loading ? "—" : stats?.pending_orders ?? "—"}
+            hint="Click to verify & prepare"
             icon={ShoppingBagIcon}
             tone="orange"
+            onClick={() => navigate("/orders?status=pending_payment")}
           />
           <StatCard
             label="Customers"
             value={loading ? "—" : stats?.total_customers ?? "—"}
+            hint="Click to view accounts"
             icon={UsersIcon}
             tone="emerald"
+            onClick={() => navigate("/customers")}
           />
         </div>
 
-        {/* ORDER SUMMARY CARDS */}
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <Card className="p-4 sm:p-5">
-            <p className="text-xs font-medium text-slate-500">Total Online Orders</p>
+        {/* INVENTORY VISIBILITY & ORDER SUMMARY CARDS (ALL CLICKABLE) */}
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+          <Card
+            onClick={() => navigate("/stock?filter=all")}
+            className="p-4 sm:p-5 cursor-pointer hover:border-blue-300 hover:shadow-md transition group"
+          >
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-slate-500 group-hover:text-blue-600">
+                Physical Store Stock
+              </p>
+              <ArrowRightIcon className="w-3.5 h-3.5 text-slate-300 group-hover:text-blue-600 transition" />
+            </div>
+            <p className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">
+              {(stats?.physical_units ?? 0).toLocaleString()}
+            </p>
+            <p className="text-[11px] text-slate-400 mt-1">Walk-in POS inventory</p>
+          </Card>
+
+          <Card
+            onClick={() => navigate("/stock?filter=all")}
+            className="p-4 sm:p-5 cursor-pointer hover:border-indigo-300 hover:shadow-md transition group"
+          >
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-slate-500 group-hover:text-indigo-600">
+                Online Store Stock
+              </p>
+              <ArrowRightIcon className="w-3.5 h-3.5 text-slate-300 group-hover:text-indigo-600 transition" />
+            </div>
+            <p className="mt-1.5 text-2xl font-bold text-indigo-600 tabular-nums">
+              {(stats?.online_units ?? 0).toLocaleString()}
+            </p>
+            <p className="text-[11px] text-slate-400 mt-1">Allocated for e-commerce</p>
+          </Card>
+
+          <Card
+            onClick={() => navigate("/orders?status=all")}
+            className="p-4 sm:p-5 cursor-pointer hover:border-blue-300 hover:shadow-md transition group"
+          >
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-slate-500 group-hover:text-blue-600">
+                Total Online Orders
+              </p>
+              <ArrowRightIcon className="w-3.5 h-3.5 text-slate-300 group-hover:text-blue-600 transition" />
+            </div>
             <p className="mt-1.5 text-2xl font-bold text-slate-900 tabular-nums">
               {loading ? "—" : orderSummary?.total_orders ?? 0}
             </p>
+            <p className="text-[11px] text-slate-400 mt-1">View all orders</p>
           </Card>
-          <Card className="p-4 sm:p-5">
-            <p className="text-xs font-medium text-slate-500">Completed Orders</p>
+
+          <Card
+            onClick={() => navigate("/orders?status=completed")}
+            className="p-4 sm:p-5 cursor-pointer hover:border-emerald-300 hover:shadow-md transition group"
+          >
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-slate-500 group-hover:text-emerald-600">
+                Completed Orders
+              </p>
+              <ArrowRightIcon className="w-3.5 h-3.5 text-slate-300 group-hover:text-emerald-600 transition" />
+            </div>
             <p className="mt-1.5 text-2xl font-bold text-emerald-600 tabular-nums">
               {loading ? "—" : orderSummary?.completed_orders ?? 0}
             </p>
+            <p className="text-[11px] text-slate-400 mt-1">Picked up at bookstore</p>
           </Card>
-          <Card className="p-4 sm:p-5">
-            <p className="text-xs font-medium text-slate-500">Ready for Pickup</p>
+
+          <Card
+            onClick={() => navigate("/orders?status=ready_for_pickup")}
+            className="p-4 sm:p-5 cursor-pointer hover:border-blue-300 hover:shadow-md transition group"
+          >
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-slate-500 group-hover:text-blue-600">
+                Ready for Pickup
+              </p>
+              <ArrowRightIcon className="w-3.5 h-3.5 text-slate-300 group-hover:text-blue-600 transition" />
+            </div>
             <p className="mt-1.5 text-2xl font-bold text-blue-600 tabular-nums">
               {loading ? "—" : orderSummary?.ready_for_pickup_orders ?? 0}
             </p>
+            <p className="text-[11px] text-slate-400 mt-1">Awaiting customer claim</p>
           </Card>
-          <Card className="p-4 sm:p-5">
-            <p className="text-xs font-medium text-slate-500">Online Revenue</p>
+
+          <Card
+            onClick={() => navigate("/online-reports")}
+            className="p-4 sm:p-5 cursor-pointer hover:border-emerald-300 hover:shadow-md transition group"
+          >
+            <div className="flex items-center justify-between">
+              <p className="text-xs font-medium text-slate-500 group-hover:text-emerald-600">
+                Online Revenue
+              </p>
+              <ArrowRightIcon className="w-3.5 h-3.5 text-slate-300 group-hover:text-emerald-600 transition" />
+            </div>
             <p className="mt-1.5 text-2xl font-bold text-emerald-600 tabular-nums">
               {loading ? "—" : formatCurrency(orderSummary?.completed_revenue ?? 0)}
             </p>
+            <p className="text-[11px] text-slate-400 mt-1">Open online reports</p>
           </Card>
         </div>
 
@@ -393,12 +492,12 @@ export default function AdminDashboard() {
             )}
           </Card>
 
-          {/* BEST SELLING PRODUCTS */}
+          {/* BEST SELLING PRODUCTS (CLICKABLE ITEMS) */}
           <Card className="p-5 sm:p-6">
             <div className="flex items-start justify-between gap-2 mb-4">
               <div>
                 <h3 className="text-base font-semibold text-slate-900">Best Selling Products</h3>
-                <p className="text-xs text-slate-500 mt-0.5">Share of top items by units sold</p>
+                <p className="text-xs text-slate-500 mt-0.5">Click any product to view in inventory</p>
               </div>
               {bestSellerBreakdown.length > 0 && (
                 <StatusBadge tone="blue">
@@ -431,9 +530,10 @@ export default function AdminDashboard() {
                     return (
                       <div
                         key={item.name}
+                        onClick={() => navigate(`/stock?search=${encodeURIComponent(item.name)}`)}
                         onMouseEnter={() => setHoveredBestSeller(item.name)}
                         onMouseLeave={() => setHoveredBestSeller(null)}
-                        className={`rounded-xl border p-2.5 transition-all cursor-default ${
+                        className={`rounded-xl border p-2.5 transition-all cursor-pointer ${
                           isActive
                             ? "border-blue-300 bg-blue-50/40 shadow-xs"
                             : isDimmed
@@ -483,7 +583,7 @@ export default function AdminDashboard() {
           <div className="px-5 sm:px-6 py-4 border-b border-slate-100">
             <h3 className="text-base font-semibold text-slate-900">Trends &amp; Patterns</h3>
             <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
-              Items bought most often by month
+              Items bought most often by month (click any product tag to inspect stock)
             </p>
           </div>
 
@@ -512,18 +612,20 @@ export default function AdminDashboard() {
                       <td className="py-4 px-6">
                         <div className="flex flex-wrap gap-2">
                           {month.topItems.map((item, index) => (
-                            <span
+                            <button
+                              type="button"
                               key={item.name}
-                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs ${
+                              onClick={() => navigate(`/stock?search=${encodeURIComponent(item.name)}`)}
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs transition cursor-pointer ${
                                 index === 0
-                                  ? "bg-blue-50 text-blue-700 font-semibold ring-1 ring-inset ring-blue-600/15"
-                                  : "bg-slate-100 text-slate-600"
+                                  ? "bg-blue-50 text-blue-700 font-semibold ring-1 ring-inset ring-blue-600/15 hover:bg-blue-100"
+                                  : "bg-slate-100 text-slate-600 hover:bg-slate-200"
                               }`}
                             >
                               <span className="tabular-nums">{index + 1}.</span>
                               <span>{item.name}</span>
                               <strong className="tabular-nums">{item.quantity}</strong>
-                            </span>
+                            </button>
                           ))}
                         </div>
                       </td>
@@ -542,14 +644,16 @@ export default function AdminDashboard() {
           )}
         </Card>
 
-        {/* BOTTOM ROW: ALERTS + RECENT ORDERS */}
+        {/* BOTTOM ROW: CLICKABLE ALERTS + RECENT ORDERS */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* NOTIFICATION ALERTS */}
           <Card className="p-5 sm:p-6">
             <div className="flex items-center justify-between mb-4">
               <div>
-                <h3 className="text-base font-semibold text-slate-900">Alerts</h3>
-                <p className="text-xs text-slate-500 mt-0.5">Items and orders needing attention</p>
+                <h3 className="text-base font-semibold text-slate-900">Alerts &amp; Low-Stock Warnings</h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Click any alert to open the corresponding inventory or orders view
+                </p>
               </div>
               {activeNotifications.length > 0 && (
                 <StatusBadge tone="rose">{activeNotifications.length} active</StatusBadge>
@@ -561,7 +665,7 @@ export default function AdminDashboard() {
               ) : (
                 activeNotifications.map((n, i) => {
                   const AlertIcon =
-                    n.type === "low_stock"
+                    n.type === "low_stock" || n.type === "out_of_stock" || n.type === "damaged_stock"
                       ? AlertTriangleIcon
                       : n.type === "pending_payment"
                       ? WalletIcon
@@ -573,26 +677,33 @@ export default function AdminDashboard() {
                       ? ShoppingBagIcon
                       : ClockIcon;
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={i}
-                      className="flex items-center justify-between p-3 rounded-xl border border-slate-100 bg-slate-50/70"
+                      onClick={() => handleAlertClick(n.type)}
+                      className="w-full flex items-center justify-between p-3 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-blue-50/50 hover:border-blue-200 transition text-left cursor-pointer"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="w-9 h-9 rounded-xl bg-blue-50 text-blue-600 ring-1 ring-inset ring-blue-600/15 flex items-center justify-center shrink-0">
                           <AlertIcon className="w-4 h-4" />
                         </div>
-                        <p className="text-sm font-medium text-slate-800 truncate">
-                          {n.type === "low_stock" && "Low Stock Products"}
-                          {n.type === "pending_payment" && "Pending Payment Verification"}
-                          {n.type === "pending_preparation" && "Orders Ready to Prepare"}
-                          {n.type === "new_orders" && "New Online Orders"}
-                          {n.type === "ready_for_pickup" && "Ready for Pickup"}
-                        </p>
+                        <div className="min-w-0">
+                          <p className="text-sm font-medium text-slate-800 truncate">
+                            {n.type === "low_stock" && `Low Stock Products (≤${stats?.low_stock_threshold ?? 10} units)`}
+                            {n.type === "out_of_stock" && "Out of Stock Products (Physical or Online)"}
+                            {n.type === "damaged_stock" && "Damaged / Unsellable Units Recorded"}
+                            {n.type === "pending_payment" && "Pending Payment Verification"}
+                            {n.type === "pending_preparation" && "Orders Ready to Prepare"}
+                            {n.type === "new_orders" && "New Online Orders"}
+                            {n.type === "ready_for_pickup" && "Orders Ready for Campus Pickup"}
+                          </p>
+                          <p className="text-xs text-slate-400">Click to inspect &rarr;</p>
+                        </div>
                       </div>
                       <StatusBadge tone="rose" className="tabular-nums">
                         {n.count}
                       </StatusBadge>
-                    </div>
+                    </button>
                   );
                 })
               )}
@@ -625,8 +736,8 @@ export default function AdminDashboard() {
                   };
                   return (
                     <div
-                      key={order.id}
-                      onClick={() => navigate("/orders")}
+                      key={`${order.source}-${order.id}`}
+                      onClick={() => navigate(`/orders?status=${order.order_status}`)}
                       className="flex items-center justify-between gap-3 p-3 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-slate-100/80 hover:border-slate-200 transition cursor-pointer"
                     >
                       <div className="min-w-0">
@@ -662,7 +773,19 @@ export default function AdminDashboard() {
               to="/orders"
               className="inline-flex items-center gap-2 h-10 px-4 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold shadow-xs transition"
             >
-              Manage Orders
+              Manage Orders &amp; Pickup Codes
+            </Link>
+            <Link
+              to="/stock"
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition"
+            >
+              Inventory &amp; Stock Allocation
+            </Link>
+            <Link
+              to="/inventory-log"
+              className="inline-flex items-center gap-2 h-10 px-4 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700 text-sm font-semibold transition"
+            >
+              Inventory Audit Logs
             </Link>
             <Link
               to="/customers"

@@ -3,19 +3,12 @@ const { promisePool } = require('../db');
 const { authenticateToken, requireCustomer } = require('../ecommerce-middleware/auth');
 const upload = require('../ecommerce-middleware/upload');
 const { discardTemporaryUpload, removeUpload, saveUpload } = require('../lib/objectStorage');
+const { generatePickupCode } = require('../lib/operations');
+const { sendOrderNotificationEmail } = require('../lib/emailNotifications');
 
 const router = Router();
 
 router.use(authenticateToken, requireCustomer);
-
-function generatePickupCode() {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  let code = '';
-  for (let i = 0; i < 6; i++) {
-    code += chars.charAt(Math.floor(Math.random() * chars.length));
-  }
-  return code;
-}
 
 router.post('/:id/gcash-pay', async (req, res) => {
   const connection = await promisePool.getConnection();
@@ -25,7 +18,7 @@ router.post('/:id/gcash-pay', async (req, res) => {
     const { id } = req.params;
 
     const [orders] = await connection.query(
-      'SELECT * FROM ecom_orders WHERE id = ? AND customer_id = ?',
+      'SELECT * FROM ecom_orders WHERE id = ? AND customer_id = ? FOR UPDATE',
       [id, req.user.id]
     );
 
@@ -53,7 +46,7 @@ router.post('/:id/gcash-pay', async (req, res) => {
     const referenceNumber = 'GCASH-' + Date.now().toString().slice(-10);
 
     await connection.query(
-      "UPDATE ecom_orders SET status = 'Payment Verified', payment_status = 'verified', payment_method = 'GCash', reference_number = ?, pickup_code = ?, verified_at = NOW() WHERE id = ?",
+      "UPDATE ecom_orders SET status = 'Payment Verified', payment_status = 'verified', payment_method = 'GCash', reference_number = ?, pickup_code = ?, verified_at = NOW(), stock_reserved = 1 WHERE id = ?",
       [referenceNumber, pickupCode, id]
     );
 
@@ -63,24 +56,35 @@ router.post('/:id/gcash-pay', async (req, res) => {
       [id, req.user.id, referenceNumber, orders[0].total_amount]
     );
 
-    const [items] = await connection.query(
-      'SELECT product_id, quantity, product_name FROM ecom_order_items WHERE order_id = ?',
-      [id]
-    );
+    if (Number(orders[0].stock_reserved) !== 1) {
+      const [items] = await connection.query(
+        'SELECT product_id, quantity, product_name FROM ecom_order_items WHERE order_id = ?',
+        [id]
+      );
 
-    for (const item of items) {
-      await connection.query(
-        'UPDATE products SET stock = GREATEST(stock - ?, 0) WHERE id = ?',
-        [item.quantity, item.product_id]
-      );
-      await connection.query(
-        `INSERT INTO inventory_logs (product_id, product_name, type, quantity, reason, staff)
-         VALUES (?, ?, 'OUT', ?, 'Ecommerce Order (GCash Online)', 'System')`,
-        [item.product_id, item.product_name, item.quantity]
-      );
+      for (const item of items) {
+        await connection.query(
+          'UPDATE products SET online_stock = GREATEST(online_stock - ?, 0) WHERE id = ?',
+          [item.quantity, item.product_id]
+        );
+        await connection.query(
+          `INSERT INTO inventory_logs (product_id, product_name, type, quantity, reason, staff)
+           VALUES (?, ?, 'OUT', ?, 'Ecommerce Order (GCash Online)', 'System')`,
+          [item.product_id, item.product_name, item.quantity]
+        );
+      }
     }
 
     await connection.commit();
+
+    sendOrderNotificationEmail({
+      to: orders[0].customer_email,
+      customerName: orders[0].customer_full_name,
+      orderId: orders[0].id,
+      status: 'Payment Verified',
+      pickupCode,
+      totalAmount: orders[0].total_amount,
+    }).catch(() => {});
 
     res.json({ success: true, message: 'Payment successful', pickupCode, referenceNumber });
   } catch (error) {
@@ -109,6 +113,11 @@ router.post('/:id/payment', upload.single('receipt'), async (req, res) => {
     if (orders.length === 0) {
       await discardTemporaryUpload(req.file);
       return res.status(404).json({ message: 'Order not found' });
+    }
+
+    if (orders[0].status === 'Cancelled' || orders[0].status === 'Rejected') {
+      await discardTemporaryUpload(req.file);
+      return res.status(400).json({ message: `This order is ${orders[0].status.toLowerCase()} and can no longer accept payment.` });
     }
 
     if (!req.file) {

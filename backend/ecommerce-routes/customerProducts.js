@@ -1,5 +1,6 @@
 const { Router } = require('express');
 const { promisePool } = require('../db');
+const { getAppSettings } = require('../lib/schemaUpgrade');
 
 const router = Router();
 
@@ -9,8 +10,16 @@ const cleanSize = (val) => {
   return s && !EMPTY_SIZE_VALUES.has(s.toLowerCase()) ? s : null;
 };
 
-function formatVariant(row) {
+function getOnlineStock(row) {
+  if (row.online_stock !== undefined && row.online_stock !== null) {
+    return Math.max(0, Number(row.online_stock));
+  }
+  return Math.max(0, Number(row.stock || 0));
+}
+
+function formatVariant(row, defaultMaxOrderQty = 5) {
   const size = cleanSize(row.size);
+  const onlineStock = getOnlineStock(row);
   return {
     _id: row.id,
     id: row.id,
@@ -20,7 +29,11 @@ function formatVariant(row) {
     category: row.category,
     department: row.department || null,
     image: row.image,
-    stock: row.stock,
+    stock: onlineStock,
+    onlineStock,
+    physicalStock: Number(row.stock || 0),
+    maxOrderQuantity: Number(row.max_order_quantity || defaultMaxOrderQty),
+    isFeatured: Boolean(row.is_featured),
     barcode: row.barcode || null,
     size,
     selectedSize: size,
@@ -31,9 +44,14 @@ function formatVariant(row) {
 
 router.get('/', async (req, res) => {
   try {
-    const { search, category, size, sort, limit = 50, page = 1 } = req.query;
+    const { search, category, size, sort, limit = 50, page = 1, includeOut = 'false' } = req.query;
+    const settings = await getAppSettings(promisePool);
+    const defaultMaxOrderQty = settings.max_order_quantity || 5;
 
-    let query = 'SELECT * FROM products WHERE stock > 0 AND deleted = 0';
+    let query =
+      includeOut === 'true'
+        ? 'SELECT * FROM products WHERE deleted = 0'
+        : 'SELECT * FROM products WHERE online_stock > 0 AND deleted = 0';
     const params = [];
 
     if (search) {
@@ -53,6 +71,7 @@ router.get('/', async (req, res) => {
       'price-low': 'price ASC',
       'price-high': 'price DESC',
       name: 'name ASC',
+      featured: 'is_featured DESC, id DESC',
       '-createdAt': hasCreatedAt ? 'created_at DESC' : 'id DESC',
       '-price': 'price DESC',
       price: 'price ASC',
@@ -72,6 +91,7 @@ router.get('/', async (req, res) => {
     for (const row of rows) {
       const siblings = nameGroups[row.name] || [];
       const hasVariants = siblings.length > 1;
+      const onlineStock = getOnlineStock(row);
       products.push({
         _id: row.id,
         id: row.id,
@@ -81,11 +101,15 @@ router.get('/', async (req, res) => {
         category: row.category,
         department: row.department || null,
         image: row.image,
-        stock: row.stock,
+        stock: onlineStock,
+        onlineStock,
+        physicalStock: Number(row.stock || 0),
+        maxOrderQuantity: Number(row.max_order_quantity || defaultMaxOrderQty),
+        isFeatured: Boolean(row.is_featured),
         barcode: row.barcode || null,
         size: cleanSize(row.size),
         selectedSize: cleanSize(row.size),
-        variants: hasVariants ? siblings.map(formatVariant) : [],
+        variants: hasVariants ? siblings.map((s) => formatVariant(s, defaultMaxOrderQty)) : [],
         hasVariants,
         createdAt: row.created_at || row.id,
         updatedAt: row.updated_at || row.id,
@@ -97,14 +121,19 @@ router.get('/', async (req, res) => {
       filtered = products.filter((p) => p.size === size);
     }
 
-    const offset = (parseInt(page) - 1) * parseInt(limit);
-    const paginated = filtered.slice(offset, offset + parseInt(limit));
+    const offset = (parseInt(page, 10) - 1) * parseInt(limit, 10);
+    const paginated = filtered.slice(offset, offset + parseInt(limit, 10));
 
     res.json({
       products: paginated,
       total: filtered.length,
-      page: parseInt(page),
-      limit: parseInt(limit),
+      page: parseInt(page, 10),
+      limit: parseInt(limit, 10),
+      settings: {
+        maxOrderQuantity: defaultMaxOrderQty,
+        maxTotalOrderItems: settings.max_total_order_items || 20,
+        paymentDeadlineDays: settings.payment_deadline_days || 3,
+      },
     });
   } catch (error) {
     console.error('Get products error:', error);
@@ -147,7 +176,7 @@ router.get('/categories/list', async (req, res) => {
 
 router.get('/sizes/list', async (req, res) => {
   try {
-    const [rows] = await promisePool.query('SELECT size, sizes FROM products WHERE deleted = 0');
+    const [rows] = await promisePool.query('SELECT size, sizes FROM products WHERE deleted = 0 AND online_stock > 0');
     const set = new Set();
     rows.forEach((r) => {
       if (r.size) {
@@ -174,6 +203,9 @@ router.get('/sizes/list', async (req, res) => {
 router.get('/:id', async (req, res) => {
   try {
     const { id } = req.params;
+    const settings = await getAppSettings(promisePool);
+    const defaultMaxOrderQty = settings.max_order_quantity || 5;
+
     const [rows] = await promisePool.query('SELECT * FROM products WHERE id = ? AND deleted = 0', [id]);
 
     if (rows.length === 0) {
@@ -187,7 +219,8 @@ router.get('/:id', async (req, res) => {
     );
 
     const hasVariants = variantRows.length > 1;
-    const variants = variantRows.map(formatVariant);
+    const variants = variantRows.map((v) => formatVariant(v, defaultMaxOrderQty));
+    const onlineStock = getOnlineStock(product);
 
     res.json({
       product: {
@@ -199,7 +232,11 @@ router.get('/:id', async (req, res) => {
         category: product.category,
         department: product.department || null,
         image: product.image,
-        stock: product.stock,
+        stock: onlineStock,
+        onlineStock,
+        physicalStock: Number(product.stock || 0),
+        maxOrderQuantity: Number(product.max_order_quantity || defaultMaxOrderQty),
+        isFeatured: Boolean(product.is_featured),
         barcode: product.barcode || null,
         size: cleanSize(product.size),
         selectedSize: cleanSize(product.size),

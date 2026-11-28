@@ -1,5 +1,6 @@
 "use strict";
 
+const crypto = require("crypto");
 const express = require("express");
 const router = express.Router();
 const multer = require("multer");
@@ -8,7 +9,15 @@ const { promisePool } = require("../db");
 const { authenticateStaff, requireAdmin } = require("../middleware/staffAuth");
 const { uploadLimiter } = require("../middleware/rateLimiters");
 const { handle } = require("../lib/asyncHandler");
-const { applyOrderStockOut, verifyEcomPayment, withTransaction } = require("../lib/operations");
+const {
+  applyOrderStockOut,
+  expireOverdueOrders,
+  restoreEcomOrderStock,
+  verifyEcomPayment,
+  withTransaction,
+} = require("../lib/operations");
+const { getAppSettings } = require("../lib/schemaUpgrade");
+const { sendOrderNotificationEmail } = require("../lib/emailNotifications");
 
 const { RECEIPTS_DIR } = require("../lib/paths");
 const {
@@ -20,8 +29,6 @@ const {
 } = require("../lib/objectStorage");
 const upload = createImageUpload({ multer, destination: RECEIPTS_DIR, prefix: "receipt-" });
 
-// Maps ecom_orders.status (human readable) <-> online_orders.order_status (enum).
-// The two tables are separate schemas; this is the contract between them.
 const ECOM_TO_POS_STATUS = {
   "Pending Payment Verification": "pending_payment",
   "Payment Verified": "verified",
@@ -59,8 +66,6 @@ const generateOrderNumber = () => {
     String(now.getMonth() + 1).padStart(2, "0"),
     String(now.getDate()).padStart(2, "0"),
   ].join("");
-  // Random suffix keeps the public order number unguessable; the UNIQUE index
-  // is the real guarantee, a collision is retried by the caller.
   return `ORD-${stamp}-${crypto.randomInt(1000, 9999)}`;
 };
 
@@ -71,6 +76,11 @@ const formatEcomOrder = (o) => {
     String(date.getMonth() + 1).padStart(2, "0"),
     String(date.getDate()).padStart(2, "0"),
   ].join("");
+
+  const createdMs = date.getTime();
+  const defaultExpiry = Number.isFinite(createdMs)
+    ? new Date(createdMs + 3 * 24 * 60 * 60 * 1000)
+    : null;
 
   return {
     id: o.id,
@@ -88,6 +98,9 @@ const formatEcomOrder = (o) => {
     order_status: ECOM_TO_POS_STATUS[o.status] || o.status,
     verified_at: o.verified_at || null,
     pickup_code: o.pickup_code || null,
+    stock_reserved: Boolean(o.stock_reserved),
+    expires_at: o.expires_at || defaultExpiry,
+    cancelled_reason: o.cancelled_reason || null,
     created_at: o.created_at,
   };
 };
@@ -150,6 +163,7 @@ router.get("/customers/:id", handle(async (req, res) => {
 }));
 
 router.get("/customers/:id/orders", handle(async (req, res) => {
+  await expireOverdueOrders(promisePool);
   const [posRows] = await promisePool.query(
     `SELECT o.*, c.name AS customer_name, c.email AS customer_email, c.contact AS customer_contact
      FROM online_orders o JOIN customers c ON o.customer_id = c.id
@@ -169,6 +183,7 @@ router.get("/customers/:id/orders", handle(async (req, res) => {
 // ==================== ORDERS ====================
 
 router.get("/orders", handle(async (req, res) => {
+  await expireOverdueOrders(promisePool);
   const [posRows] = await promisePool.query(`
     SELECT o.*,
       c.name AS customer_name, c.email AS customer_email, c.contact AS customer_contact,
@@ -183,6 +198,7 @@ router.get("/orders", handle(async (req, res) => {
 }));
 
 router.get("/orders/:id", handle(async (req, res) => {
+  await expireOverdueOrders(promisePool);
   const source = req.query.source || "pos";
 
   if (source === "ecom") {
@@ -195,6 +211,7 @@ router.get("/orders/:id", handle(async (req, res) => {
       id: item.id,
       product_id: item.product_id,
       product_name: item.product_name,
+      selected_size: item.selected_size || null,
       barcode: null,
       quantity: item.quantity,
       price: item.price,
@@ -223,6 +240,90 @@ router.get("/orders/:id/items", handle(async (req, res) => {
   res.json({ success: true, items });
 }));
 
+// ==================== PICKUP VERIFICATION (POS ADMIN) ====================
+
+router.post("/verify-pickup", handle(async (req, res) => {
+  const { pickupCode } = req.body || {};
+  if (!pickupCode || !String(pickupCode).trim()) {
+    return res.status(400).json({ success: false, message: "Pickup verification code is required" });
+  }
+
+  const cleanCode = String(pickupCode).trim().toUpperCase();
+  const [orders] = await promisePool.query(
+    "SELECT * FROM ecom_orders WHERE pickup_code = ?",
+    [cleanCode]
+  );
+
+  if (orders.length === 0) {
+    return res.status(404).json({ success: false, message: "Invalid pickup code. No matching order found." });
+  }
+
+  const raw = orders[0];
+  const formatted = formatEcomOrder(raw);
+  const [items] = await promisePool.query("SELECT * FROM ecom_order_items WHERE order_id = ?", [raw.id]);
+  formatted.items = items.map((item) => ({
+    id: item.id,
+    product_id: item.product_id,
+    product_name: item.product_name,
+    selected_size: item.selected_size || null,
+    quantity: item.quantity,
+    price: item.price,
+    total: Number(item.price) * Number(item.quantity),
+  }));
+
+  res.json({
+    success: true,
+    message:
+      raw.status === "Completed"
+        ? "This order has already been picked up."
+        : raw.status === "Ready for Pickup"
+          ? "Pickup code verified! Order is ready for release."
+          : `Pickup code matched (current status: ${raw.status}).`,
+    order: formatted,
+  });
+}));
+
+router.post("/complete-pickup", handle(async (req, res) => {
+  const { pickupCode } = req.body || {};
+  if (!pickupCode || !String(pickupCode).trim()) {
+    return res.status(400).json({ success: false, message: "Pickup verification code is required" });
+  }
+
+  const cleanCode = String(pickupCode).trim().toUpperCase();
+  const [orders] = await promisePool.query(
+    "SELECT * FROM ecom_orders WHERE pickup_code = ?",
+    [cleanCode]
+  );
+
+  if (orders.length === 0) {
+    return res.status(404).json({ success: false, message: "Invalid pickup verification code" });
+  }
+
+  const order = orders[0];
+  if (order.status === "Completed") {
+    return res.status(400).json({ success: false, message: "This order has already been picked up" });
+  }
+  if (order.status === "Rejected" || order.status === "Cancelled") {
+    return res.status(400).json({ success: false, message: `Cannot complete a ${order.status.toLowerCase()} order` });
+  }
+
+  await promisePool.query("UPDATE ecom_orders SET status = 'Completed' WHERE id = ?", [order.id]);
+
+  sendOrderNotificationEmail({
+    to: order.customer_email,
+    customerName: order.customer_full_name,
+    orderId: order.id,
+    status: "Completed",
+    pickupCode: order.pickup_code,
+    totalAmount: order.total_amount,
+  }).catch(() => {});
+
+  res.json({
+    success: true,
+    message: `Order ECO-${String(order.id).padStart(4, "0")} verified and marked as Completed!`,
+  });
+}));
+
 router.post("/orders", handle(async (req, res) => {
   const { customer_id, items, payment_method, reference_number, receipt_image, notes } = req.body || {};
 
@@ -234,7 +335,6 @@ router.post("/orders", handle(async (req, res) => {
     return res.status(400).json({ success: false, message: "GCash is the only supported online payment method" });
   }
 
-  // Prices come from the catalogue, never from the request body.
   const [products] = await promisePool.query(
     `SELECT id, name, price, barcode FROM products
      WHERE id IN (?) AND deleted = 0`,
@@ -295,7 +395,6 @@ router.post("/orders", handle(async (req, res) => {
 
         return { orderId: header.insertId, orderNumber };
       } catch (error) {
-        // Retry only on a colliding order_number; anything else is a real fault.
         if (error.code !== "ER_DUP_ENTRY" || attempt === 4) throw error;
       }
     }
@@ -314,9 +413,12 @@ router.put("/orders/:id/status", handle(async (req, res) => {
   }
 
   if (source === "ecom") {
-    return withTransaction(promisePool, async (connection) => {
+    let updatedOrder = null;
+    const ecomStatus = POS_TO_ECOM_STATUS[status];
+
+    await withTransaction(promisePool, async (connection) => {
       const [current] = await connection.query(
-        "SELECT id, status FROM ecom_orders WHERE id = ? FOR UPDATE",
+        "SELECT * FROM ecom_orders WHERE id = ? FOR UPDATE",
         [req.params.id]
       );
       if (current.length === 0) {
@@ -325,16 +427,37 @@ router.put("/orders/:id/status", handle(async (req, res) => {
         throw error;
       }
 
+      updatedOrder = current[0];
+
       await connection.query("UPDATE ecom_orders SET status = ? WHERE id = ?", [
-        POS_TO_ECOM_STATUS[status],
+        ecomStatus,
         req.params.id,
       ]);
-    }).then(() => res.json({ success: true, message: "Status updated" }));
+
+      if (status === "rejected" || status === "cancelled") {
+        await restoreEcomOrderStock(connection, {
+          orderId: req.params.id,
+          reason: `Stock Restored (Order #${req.params.id} Marked ${ecomStatus})`,
+          staffName: req.staff?.username || "Admin",
+        });
+      }
+    });
+
+    if (updatedOrder) {
+      sendOrderNotificationEmail({
+        to: updatedOrder.customer_email,
+        customerName: updatedOrder.customer_full_name,
+        orderId: updatedOrder.id,
+        status: ecomStatus,
+        pickupCode: updatedOrder.pickup_code,
+        totalAmount: updatedOrder.total_amount,
+      }).catch(() => {});
+    }
+
+    return res.json({ success: true, message: "Status updated" });
   }
 
   await withTransaction(promisePool, async (connection) => {
-    // The row is locked so two concurrent status updates cannot both observe
-    // the pre-completed state and both release stock.
     const [current] = await connection.query(
       "SELECT id, order_status FROM online_orders WHERE id = ? FOR UPDATE",
       [req.params.id]
@@ -351,10 +474,6 @@ router.put("/orders/:id/status", handle(async (req, res) => {
       req.params.id,
     ]);
 
-    // Stock leaves the catalogue when the order is fulfilled, not when it is
-    // created, so a cancelled or rejected order never consumes inventory.
-    // Guarded on the transition so re-saving an already-completed order (or a
-    // retried request) cannot deduct the same units twice.
     if (status === "completed" && current[0].order_status !== "completed") {
       const [items] = await connection.query(
         "SELECT product_id, quantity, product_name FROM order_items WHERE order_id = ?",
@@ -373,7 +492,6 @@ router.put("/orders/:id/status", handle(async (req, res) => {
 
 router.put("/orders/:id/verify-payment", handle(async (req, res) => {
   const source = req.query.source || "pos";
-  // Verified by the authenticated staff member, not by a client-supplied id.
   const verifiedBy = req.staff.id;
 
   if (source === "ecom") {
@@ -406,19 +524,44 @@ router.put("/orders/:id/reject-payment", handle(async (req, res) => {
   const source = req.query.source || "pos";
 
   if (source === "ecom") {
+    let rejectedOrder = null;
     await withTransaction(promisePool, async (connection) => {
-      const [result] = await connection.query(
-        "UPDATE ecom_orders SET payment_status = 'rejected', status = 'Rejected' WHERE id = ?",
+      const [orders] = await connection.query(
+        "SELECT * FROM ecom_orders WHERE id = ? FOR UPDATE",
         [req.params.id]
       );
-      if (result.affectedRows === 0) {
+      if (orders.length === 0) {
         const error = new Error("Order not found");
         error.status = 404;
         throw error;
       }
+      rejectedOrder = orders[0];
+
+      await connection.query(
+        "UPDATE ecom_orders SET payment_status = 'rejected', status = 'Rejected', cancelled_reason = 'Payment rejected by administrator' WHERE id = ?",
+        [req.params.id]
+      );
       await connection.query("UPDATE ecom_payments SET status = 'rejected' WHERE order_id = ?", [req.params.id]);
+
+      await restoreEcomOrderStock(connection, {
+        orderId: req.params.id,
+        reason: `Stock Restored (Order #${req.params.id} Payment Rejected)`,
+        staffName: req.staff?.username || "Admin",
+      });
     });
-    return res.json({ success: true, message: "Payment rejected" });
+
+    if (rejectedOrder) {
+      sendOrderNotificationEmail({
+        to: rejectedOrder.customer_email,
+        customerName: rejectedOrder.customer_full_name,
+        orderId: rejectedOrder.id,
+        status: "Rejected",
+        totalAmount: rejectedOrder.total_amount,
+        notes: "Payment receipt could not be verified",
+      }).catch(() => {});
+    }
+
+    return res.json({ success: true, message: "Payment rejected and reserved stock restored" });
   }
 
   await withTransaction(promisePool, async (connection) => {
@@ -471,17 +614,12 @@ router.post("/orders/:id/upload-receipt", upload.single("receipt"), uploadLimite
   res.json({ success: true, receipt_path: receiptPath });
 }));
 
-// Receipts are blocked from the public /uploads static mount, so staff read them
-// through here. This sits after router.use(requireAdmin) on line 133, so it
-// already requires a valid admin token.
 router.get("/receipts/:filename", handle(async (req, res) => {
   const { filename } = req.params;
   if (!/^[A-Za-z0-9._-]+$/.test(filename) || filename === "." || filename === "..") {
     return res.status(400).json({ success: false, message: "Invalid receipt filename" });
   }
 
-  // Only serve files that are actually referenced by an order, so a stray file
-  // dropped in the directory is not readable.
   const storedPath = `/uploads/receipts/${filename}`;
   const altStoredPath = `uploads/receipts/${filename}`;
   const [referenced] = await promisePool.query(
@@ -516,12 +654,18 @@ router.get("/receipts/:filename", handle(async (req, res) => {
 // ==================== NOTIFICATIONS ====================
 
 router.get("/notifications", handle(async (req, res) => {
+  await expireOverdueOrders(promisePool);
+  const settings = await getAppSettings(promisePool);
+  const defaultThreshold = Number(settings.low_stock_threshold || 10);
+
   const [
     [posPending],
     [ecomPending],
     [posPrep],
     [ecomPrep],
     [lowStock],
+    [outOfStock],
+    [damagedCount],
     [posReady],
     [ecomReady],
   ] = await Promise.all([
@@ -529,19 +673,31 @@ router.get("/notifications", handle(async (req, res) => {
     promisePool.query("SELECT COUNT(*) AS count FROM ecom_orders WHERE status = 'Pending Payment Verification'"),
     promisePool.query("SELECT COUNT(*) AS count FROM online_orders WHERE order_status = 'verified' AND payment_status = 'verified'"),
     promisePool.query("SELECT COUNT(*) AS count FROM ecom_orders WHERE status = 'Payment Verified'"),
-    promisePool.query("SELECT COUNT(*) AS count FROM products WHERE deleted = 0 AND stock <= 30 AND stock > 0"),
+    promisePool.query(
+      "SELECT COUNT(*) AS count FROM products WHERE deleted = 0 AND ((stock > 0 AND stock <= COALESCE(low_stock_threshold, ?)) OR (online_stock > 0 AND online_stock <= COALESCE(low_stock_threshold, ?)))",
+      [defaultThreshold, defaultThreshold]
+    ),
+    promisePool.query(
+      "SELECT COUNT(*) AS count FROM products WHERE deleted = 0 AND (stock <= 0 OR online_stock <= 0)"
+    ),
+    promisePool.query(
+      "SELECT COALESCE(SUM(damaged_stock), 0) AS count FROM products WHERE deleted = 0 AND damaged_stock > 0"
+    ),
     promisePool.query("SELECT COUNT(*) AS count FROM online_orders WHERE order_status = 'ready_for_pickup'"),
     promisePool.query("SELECT COUNT(*) AS count FROM ecom_orders WHERE status = 'Ready for Pickup'"),
   ]);
 
   res.json({
     success: true,
+    threshold: defaultThreshold,
     notifications: [
-      { type: "pending_payment", count: posPending[0].count + ecomPending[0].count },
-      { type: "pending_preparation", count: posPrep[0].count + ecomPrep[0].count },
-      { type: "low_stock", count: lowStock[0].count },
-      { type: "new_orders", count: posPending[0].count + ecomPending[0].count },
-      { type: "ready_for_pickup", count: posReady[0].count + ecomReady[0].count },
+      { type: "low_stock", count: Number(lowStock[0].count || 0) },
+      { type: "out_of_stock", count: Number(outOfStock[0].count || 0) },
+      { type: "damaged_stock", count: Number(damagedCount[0].count || 0) },
+      { type: "pending_payment", count: Number(posPending[0].count || 0) + Number(ecomPending[0].count || 0) },
+      { type: "pending_preparation", count: Number(posPrep[0].count || 0) + Number(ecomPrep[0].count || 0) },
+      { type: "new_orders", count: Number(posPending[0].count || 0) + Number(ecomPending[0].count || 0) },
+      { type: "ready_for_pickup", count: Number(posReady[0].count || 0) + Number(ecomReady[0].count || 0) },
     ],
   });
 }));
@@ -568,6 +724,7 @@ router.get("/reports/summary", handle(async (req, res) => {
       COUNT(CASE WHEN order_status = 'preparing' THEN 1 END) AS preparing_orders,
       COUNT(CASE WHEN order_status = 'ready_for_pickup' THEN 1 END) AS ready_for_pickup_orders,
       COUNT(CASE WHEN order_status = 'rejected' THEN 1 END) AS rejected_orders,
+      COUNT(CASE WHEN order_status = 'cancelled' THEN 1 END) AS cancelled_orders,
       COUNT(CASE WHEN payment_status = 'verified' THEN 1 END) AS verified_payments,
       COALESCE(SUM(CASE WHEN order_status = 'completed' THEN total_amount ELSE 0 END), 0) AS completed_revenue,
       COALESCE(SUM(total_amount), 0) AS total_revenue
@@ -594,7 +751,7 @@ router.get("/reports/daily-sales", handle(async (req, res) => {
       FROM online_orders WHERE order_status != 'rejected' ${clause}
       UNION ALL
       SELECT DATE(created_at) AS date, total_amount AS revenue
-      FROM ecom_orders WHERE REPLACE(LOWER(status), ' ', '_') != 'rejected' ${clause}
+      FROM ecom_orders WHERE REPLACE(LOWER(status), ' ', '_') NOT IN ('rejected', 'cancelled') ${clause}
     ) t
     GROUP BY date ORDER BY date DESC
   `,
@@ -634,7 +791,7 @@ router.get("/reports/customer-summary", handle(async (req, res) => {
     JOIN (
       SELECT customer_id, total_amount, created_at FROM online_orders WHERE order_status != 'rejected'
       UNION ALL
-      SELECT customer_id, total_amount, created_at FROM ecom_orders WHERE REPLACE(LOWER(status), ' ', '_') != 'rejected'
+      SELECT customer_id, total_amount, created_at FROM ecom_orders WHERE REPLACE(LOWER(status), ' ', '_') NOT IN ('rejected', 'cancelled')
     ) o ON c.id = o.customer_id
     GROUP BY c.id
     ORDER BY total_spent DESC
@@ -661,7 +818,7 @@ router.get("/reports/best-sellers", handle(async (req, res) => {
       FROM ecom_order_items oi
       JOIN ecom_orders o ON oi.order_id = o.id
       JOIN products p ON p.id = oi.product_id
-      WHERE REPLACE(LOWER(o.status), ' ', '_') != 'rejected' AND p.deleted = 0 ${clause.replace("{alias}", "o")}
+      WHERE REPLACE(LOWER(o.status), ' ', '_') NOT IN ('rejected', 'cancelled') AND p.deleted = 0 ${clause.replace("{alias}", "o")}
     ) t
     GROUP BY product_name
     ORDER BY total_sold DESC
@@ -676,10 +833,36 @@ router.get("/reports/best-sellers", handle(async (req, res) => {
 // ==================== DASHBOARD STATS ====================
 
 router.get("/dashboard-stats", handle(async (req, res) => {
-  const [[products], [categories], [lowStock], [posPending], [ecomPending], [customers]] = await Promise.all([
+  await expireOverdueOrders(promisePool);
+  const settings = await getAppSettings(promisePool);
+  const defaultThreshold = Number(settings.low_stock_threshold || 10);
+
+  const [
+    [products],
+    [categories],
+    [lowStock],
+    [outOfStock],
+    [damaged],
+    [stockTotals],
+    [posPending],
+    [ecomPending],
+    [customers],
+  ] = await Promise.all([
     promisePool.query("SELECT COUNT(*) AS count FROM products WHERE deleted = 0"),
     promisePool.query("SELECT COUNT(*) AS count FROM categories"),
-    promisePool.query("SELECT COUNT(*) AS count FROM products WHERE deleted = 0 AND stock <= 30"),
+    promisePool.query(
+      "SELECT COUNT(*) AS count FROM products WHERE deleted = 0 AND ((stock <= COALESCE(low_stock_threshold, ?) AND stock > 0) OR (online_stock <= COALESCE(low_stock_threshold, ?) AND online_stock > 0))",
+      [defaultThreshold, defaultThreshold]
+    ),
+    promisePool.query(
+      "SELECT COUNT(*) AS count FROM products WHERE deleted = 0 AND (stock <= 0 OR online_stock <= 0)"
+    ),
+    promisePool.query(
+      "SELECT COALESCE(SUM(damaged_stock), 0) AS total_damaged, COUNT(CASE WHEN damaged_stock > 0 THEN 1 END) AS damaged_products FROM products WHERE deleted = 0"
+    ),
+    promisePool.query(
+      "SELECT COALESCE(SUM(stock), 0) AS physical_units, COALESCE(SUM(online_stock), 0) AS online_units FROM products WHERE deleted = 0"
+    ),
     promisePool.query("SELECT COUNT(*) AS count FROM online_orders WHERE order_status IN ('pending_payment','verified','preparing')"),
     promisePool.query("SELECT COUNT(*) AS count FROM ecom_orders WHERE status IN ('Pending Payment Verification','Payment Verified','Preparing')"),
     promisePool.query("SELECT COUNT(*) AS count FROM customers"),
@@ -691,6 +874,12 @@ router.get("/dashboard-stats", handle(async (req, res) => {
       total_products: products[0].count,
       total_categories: categories[0].count,
       low_stock: lowStock[0].count,
+      out_of_stock: outOfStock[0].count,
+      damaged_units: Number(damaged[0].total_damaged || 0),
+      damaged_products: Number(damaged[0].damaged_products || 0),
+      physical_units: Number(stockTotals[0].physical_units || 0),
+      online_units: Number(stockTotals[0].online_units || 0),
+      low_stock_threshold: defaultThreshold,
       pending_orders: posPending[0].count + ecomPending[0].count,
       total_customers: customers[0].count,
     },
@@ -701,8 +890,12 @@ router.get("/dashboard-stats", handle(async (req, res) => {
 
 router.get("/reports/stock-trends", handle(async (req, res) => {
   const days = Math.min(Math.max(Number.parseInt(req.query.days, 10) || 30, 1), 365);
+  const settings = await getAppSettings(promisePool);
+  const defaultThreshold = Number(settings.low_stock_threshold || 10);
 
-  const [products] = await promisePool.query("SELECT id, name, stock, cost_price FROM products WHERE deleted = 0");
+  const [products] = await promisePool.query(
+    "SELECT id, name, stock, online_stock, damaged_stock, low_stock_threshold, cost_price FROM products WHERE deleted = 0"
+  );
   const [sales] = await promisePool.query(
     `SELECT product_id, SUM(quantity) AS units FROM (
        SELECT oi.product_id, oi.quantity FROM order_items oi
@@ -720,20 +913,20 @@ router.get("/reports/stock-trends", handle(async (req, res) => {
   const salesMap = new Map(sales.map((s) => [s.product_id, Number(s.units) || 0]));
 
   const LEAD_TIME_DAYS = 7;
-  const SAFETY_STOCK = 10;
-  const LOW_STOCK_THRESHOLD = 30;
+  const SAFETY_STOCK = 5;
 
   const trends = products
     .map((p) => {
+      const threshold = Number(p.low_stock_threshold || defaultThreshold);
       const unitsSold = salesMap.get(p.id) || 0;
       const dailyVelocity = unitsSold / days;
       const daysUntilEmpty = dailyVelocity > 0 ? Math.floor(p.stock / dailyVelocity) : Infinity;
       const reorderPoint = Math.ceil(dailyVelocity * LEAD_TIME_DAYS) + SAFETY_STOCK;
-      const stockBelowThreshold = p.stock <= LOW_STOCK_THRESHOLD;
+      const stockBelowThreshold = p.stock <= threshold || Number(p.online_stock || 0) <= threshold;
       const needsReorder = stockBelowThreshold || p.stock <= reorderPoint;
 
       let status = "healthy";
-      if (p.stock <= 0) status = "out_of_stock";
+      if (p.stock <= 0 || Number(p.online_stock || 0) <= 0) status = "out_of_stock";
       else if (needsReorder || stockBelowThreshold) status = "low";
       else if (dailyVelocity > 0 && daysUntilEmpty < 14) status = "watch";
 
@@ -741,8 +934,11 @@ router.get("/reports/stock-trends", handle(async (req, res) => {
         id: p.id,
         name: p.name,
         stock: p.stock,
+        online_stock: Number(p.online_stock || 0),
+        damaged_stock: Number(p.damaged_stock || 0),
+        low_stock_threshold: threshold,
         cost_price: Number(p.cost_price || 0),
-        stock_value: Number(p.cost_price || 0) * p.stock,
+        stock_value: Number(p.cost_price || 0) * (Number(p.stock || 0) + Number(p.online_stock || 0)),
         units_sold: unitsSold,
         daily_velocity: Number(dailyVelocity.toFixed(2)),
         days_until_empty: Number.isFinite(daysUntilEmpty) ? daysUntilEmpty : null,

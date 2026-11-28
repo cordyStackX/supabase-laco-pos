@@ -1,6 +1,7 @@
 const { Router } = require('express');
 const { promisePool } = require('../db');
 const { authenticateToken, requireCustomer } = require('../ecommerce-middleware/auth');
+const { getAppSettings } = require('../lib/schemaUpgrade');
 
 const router = Router();
 
@@ -16,28 +17,35 @@ async function getOrCreateCart(customerId) {
 
 router.get('/', async (req, res) => {
   try {
+    const settings = await getAppSettings(promisePool);
+    const defaultMaxQty = settings.max_order_quantity || 5;
     const cartId = await getOrCreateCart(req.user.id);
     const [items] = await promisePool.query(
       `SELECT ci.id, ci.product_id, ci.quantity, ci.selected_size,
-              p.name, p.price, p.image, p.category, p.stock, p.sizes
+              p.name, p.price, p.image, p.category, p.stock, p.online_stock, p.max_order_quantity, p.sizes
        FROM ecom_cart_items ci
        JOIN products p ON ci.product_id = p.id
        WHERE ci.cart_id = ?`,
       [cartId]
     );
 
-    const cart = items.map((item) => ({
-      id: item.id,
-      productId: item.product_id,
-      name: item.name,
-      price: parseFloat(item.price),
-      image: item.image,
-      category: item.category,
-      stock: item.stock,
-      selectedSize: item.selected_size,
-      quantity: item.quantity,
-      sizes: item.sizes ? (typeof item.sizes === 'string' ? JSON.parse(item.sizes) : item.sizes) : [],
-    }));
+    const cart = items.map((item) => {
+      const onlineStock = item.online_stock !== undefined && item.online_stock !== null ? Number(item.online_stock) : Number(item.stock || 0);
+      return {
+        id: item.id,
+        productId: item.product_id,
+        name: item.name,
+        price: parseFloat(item.price),
+        image: item.image,
+        category: item.category,
+        stock: onlineStock,
+        onlineStock,
+        maxOrderQuantity: Number(item.max_order_quantity || defaultMaxQty),
+        selectedSize: item.selected_size,
+        quantity: item.quantity,
+        sizes: item.sizes ? (typeof item.sizes === 'string' ? JSON.parse(item.sizes) : item.sizes) : [],
+      };
+    });
 
     res.json({ cart, total: cart.reduce((sum, item) => sum + item.price * item.quantity, 0) });
   } catch (error) {
@@ -54,12 +62,28 @@ router.post('/', async (req, res) => {
       return res.status(400).json({ message: 'Product ID is required' });
     }
 
-    const [product] = await promisePool.query('SELECT id, stock FROM products WHERE id = ?', [productId]);
+    const settings = await getAppSettings(promisePool);
+    const [product] = await promisePool.query(
+      'SELECT id, name, stock, online_stock, max_order_quantity FROM products WHERE id = ? AND deleted = 0',
+      [productId]
+    );
     if (product.length === 0) {
       return res.status(404).json({ message: 'Product not found' });
     }
-    if (product[0].stock < quantity) {
-      return res.status(400).json({ message: 'Insufficient stock' });
+
+    const availableOnline =
+      product[0].online_stock !== undefined && product[0].online_stock !== null
+        ? Number(product[0].online_stock)
+        : Number(product[0].stock || 0);
+    const maxOrderQty = Number(product[0].max_order_quantity || settings.max_order_quantity || 5);
+
+    if (quantity > maxOrderQty) {
+      return res.status(400).json({
+        message: `Bulk purchase limit: Maximum ${maxOrderQty} units of ${product[0].name} allowed per order`,
+      });
+    }
+    if (availableOnline < quantity) {
+      return res.status(400).json({ message: `Insufficient online stock (${availableOnline} available)` });
     }
 
     const cartId = await getOrCreateCart(req.user.id);
@@ -71,8 +95,13 @@ router.post('/', async (req, res) => {
 
     if (existingItem.length > 0) {
       const newQty = existingItem[0].quantity + quantity;
-      if (newQty > product[0].stock) {
-        return res.status(400).json({ message: 'Insufficient stock' });
+      if (newQty > maxOrderQty) {
+        return res.status(400).json({
+          message: `Bulk purchase limit: Maximum ${maxOrderQty} units of ${product[0].name} allowed per order`,
+        });
+      }
+      if (newQty > availableOnline) {
+        return res.status(400).json({ message: `Insufficient online stock (${availableOnline} available)` });
       }
       await promisePool.query('UPDATE ecom_cart_items SET quantity = ? WHERE id = ?', [newQty, existingItem[0].id]);
     } else {
@@ -99,8 +128,9 @@ router.put('/:itemId', async (req, res) => {
       return res.json({ message: 'Item removed from cart' });
     }
 
+    const settings = await getAppSettings(promisePool);
     const [item] = await promisePool.query(
-      `SELECT ci.id, p.stock FROM ecom_cart_items ci
+      `SELECT ci.id, p.name, p.stock, p.online_stock, p.max_order_quantity FROM ecom_cart_items ci
        JOIN products p ON ci.product_id = p.id
        WHERE ci.id = ? AND ci.cart_id = (SELECT id FROM ecom_carts WHERE customer_id = ?)`,
       [itemId, req.user.id]
@@ -109,8 +139,20 @@ router.put('/:itemId', async (req, res) => {
     if (item.length === 0) {
       return res.status(404).json({ message: 'Cart item not found' });
     }
-    if (quantity > item[0].stock) {
-      return res.status(400).json({ message: 'Insufficient stock' });
+
+    const availableOnline =
+      item[0].online_stock !== undefined && item[0].online_stock !== null
+        ? Number(item[0].online_stock)
+        : Number(item[0].stock || 0);
+    const maxOrderQty = Number(item[0].max_order_quantity || settings.max_order_quantity || 5);
+
+    if (quantity > maxOrderQty) {
+      return res.status(400).json({
+        message: `Bulk purchase limit: Maximum ${maxOrderQty} units of ${item[0].name} allowed per order`,
+      });
+    }
+    if (quantity > availableOnline) {
+      return res.status(400).json({ message: `Insufficient online stock (${availableOnline} available)` });
     }
 
     await promisePool.query('UPDATE ecom_cart_items SET quantity = ? WHERE id = ?', [quantity, itemId]);
