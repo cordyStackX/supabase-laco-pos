@@ -158,9 +158,9 @@ function AddProductModal({
           </div>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
               Physical Stock (POS)
             </label>
             <input
@@ -172,7 +172,7 @@ function AddProductModal({
             />
           </div>
           <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+            <label className="block text-sm font-medium text-slate-700 mb-1.5">
               Online Stock
             </label>
             <input
@@ -181,30 +181,6 @@ function AddProductModal({
               value={values.online_stock}
               className={`${uiInputClass} tabular-nums`}
               onChange={(e) => onChange({ ...values, online_stock: e.target.value })}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Low-Stock Alert
-            </label>
-            <input
-              type="number"
-              min="1"
-              value={values.low_stock_threshold}
-              className={`${uiInputClass} tabular-nums`}
-              onChange={(e) => onChange({ ...values, low_stock_threshold: e.target.value })}
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-              Max Qty / Order
-            </label>
-            <input
-              type="number"
-              min="1"
-              value={values.max_order_quantity}
-              className={`${uiInputClass} tabular-nums`}
-              onChange={(e) => onChange({ ...values, max_order_quantity: e.target.value })}
             />
           </div>
         </div>
@@ -242,16 +218,6 @@ function AddProductModal({
             </select>
           </div>
         </div>
-
-        <label className="inline-flex items-center gap-2.5 text-sm font-medium text-slate-700 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={Boolean(values.is_featured)}
-            onChange={(e) => onChange({ ...values, is_featured: e.target.checked })}
-            className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-          />
-          Feature this product on the LCCB Bookstore landing page
-        </label>
 
         <div>
           <span className="block text-sm font-medium text-slate-700 mb-2">
