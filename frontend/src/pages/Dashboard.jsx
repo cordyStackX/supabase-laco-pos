@@ -163,9 +163,11 @@ export default function Dashboard() {
 
   useEffect(() => {
     if (!products.length) return;
-    const lowStockItems = products.filter(
-      (product) => Number(product.stock || 0) <= 30 && Number(product.stock || 0) > 0
-    );
+    const lowStockItems = products.filter((product) => {
+      const threshold = Number(product.low_stock_threshold || 10);
+      const stockVal = Number(product.stock || 0);
+      return stockVal <= threshold && stockVal > 0;
+    });
     lowStockItems.forEach((product) => {
       const key = `${product.id}-${product.stock}`;
       if (lowStockAlertedRef.current.has(key)) return;
@@ -496,8 +498,9 @@ export default function Dashboard() {
               <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-4 gap-3.5">
                 {filtered.map((p) => {
                   const stockNum = Number(p.stock) || 0;
+                  const thresholdNum = Number(p.low_stock_threshold || 10);
                   const outOfStock = stockNum <= 0;
-                  const lowStock = stockNum > 0 && stockNum <= 30;
+                  const lowStock = stockNum > 0 && stockNum <= thresholdNum;
                   const sizeLabel = cleanMetaValue(p.size);
                   const deptLabel = cleanDepartmentValue(p.department);
                   const catLabel = cleanMetaValue(p.category);
