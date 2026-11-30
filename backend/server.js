@@ -70,12 +70,20 @@ const ALLOWED_ORIGINS = (process.env.CORS_ORIGINS || "http://localhost:5173,http
   .map((origin) => origin.trim())
   .filter(Boolean);
 
+function isOriginAllowed(origin) {
+  if (!origin) return true;
+  if (ALLOWED_ORIGINS.includes(origin)) return true;
+  if (/^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(origin)) return true;
+  if (/^https:\/\/[a-z0-9-]+\.vercel\.app$/i.test(origin)) return true;
+  if (/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i.test(origin)) return true;
+  if (/^https?:\/\/([a-z0-9-]+\.)?laco-pos\.com$/i.test(origin)) return true;
+  return false;
+}
+
 app.use(
   cors({
     origin(origin, callback) {
-      // Same-origin requests, curl and native apps send no Origin header.
-      if (!origin) return callback(null, true);
-      if (ALLOWED_ORIGINS.includes(origin)) return callback(null, true);
+      if (isOriginAllowed(origin)) return callback(null, true);
       return callback(new Error(`Origin ${origin} is not allowed`));
     },
     credentials: true,
