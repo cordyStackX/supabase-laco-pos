@@ -863,9 +863,6 @@ export default function Stock() {
                   <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
                     Damaged
                   </th>
-                  <th className="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">
-                    Rules
-                  </th>
                   <th className="px-4 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider">
                     Actions
                   </th>
@@ -931,10 +928,6 @@ export default function Stock() {
                         ) : (
                           <span className="text-xs text-slate-400">0</span>
                         )}
-                      </td>
-                      <td className="px-4 py-3 whitespace-nowrap text-xs text-slate-500 tabular-nums">
-                        <div>Alert ≤ {itemThreshold}</div>
-                        <div>Max {item.max_order_quantity || 5}/order</div>
                       </td>
 
                       <td className="px-4 py-3 relative text-right whitespace-nowrap">
@@ -1083,12 +1076,12 @@ export default function Stock() {
         onSubmit={addProduct}
       />
 
-      {/* ALLOCATE / EDIT STOCK & LIMITS MODAL */}
+      {/* ALLOCATE / EDIT STOCK MODAL */}
       <Modal
         open={Boolean(allocateModalProduct)}
         onClose={() => setAllocateModalProduct(null)}
         title={allocateModalProduct ? `Allocate Stock · ${allocateModalProduct.name}` : "Allocate Stock"}
-        subtitle="Manage separate Physical Bookstore Stock, Online Storefront Stock, Low-Stock Threshold, and Bulk Purchase Limit."
+        subtitle="Set or transfer units between Physical Bookstore Stock (POS) and Online Storefront Stock (E-Commerce)."
         icon={BoxIcon}
         iconTone="blue"
         size="md"
@@ -1134,60 +1127,15 @@ export default function Stock() {
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Low-Stock Alert Threshold
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  value={allocateForm.low_stock_threshold}
-                  onChange={(e) =>
-                    setAllocateForm({ ...allocateForm, low_stock_threshold: e.target.value })
-                  }
-                  className={`${uiInputClass} tabular-nums`}
-                />
-                <p className="text-xs text-slate-400 mt-1">Alerts when stock reaches this number</p>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Max Units per Online Order (Bulk Protection)
-                </label>
-                <input
-                  type="number"
-                  min="1"
-                  value={allocateForm.max_order_quantity}
-                  onChange={(e) =>
-                    setAllocateForm({ ...allocateForm, max_order_quantity: e.target.value })
-                  }
-                  className={`${uiInputClass} tabular-nums`}
-                />
-                <p className="text-xs text-slate-400 mt-1">Prevents customers from monopolizing stock</p>
-              </div>
-            </div>
-
-            <label className="inline-flex items-center gap-2.5 text-sm font-medium text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={Boolean(allocateForm.is_featured)}
-                onChange={(e) =>
-                  setAllocateForm({ ...allocateForm, is_featured: e.target.checked })
-                }
-                className="w-4 h-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-              />
-              Feature this item on the LCCB Bookstore Homepage
-            </label>
-
             <div>
               <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                Adjustment Reason / Notes (logged in Inventory Audit Trail)
+                Adjustment Reason / Notes (optional)
               </label>
               <input
                 type="text"
                 value={allocateForm.reason}
                 onChange={(e) => setAllocateForm({ ...allocateForm, reason: e.target.value })}
-                placeholder="e.g. Reallocated 5 units from Physical to Online"
+                placeholder="e.g. Transferred 5 units from Physical to Online"
                 className={uiInputClass}
               />
             </div>
