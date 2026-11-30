@@ -1096,51 +1096,136 @@ export default function Stock() {
           </>
         }
       >
-        {allocateModalProduct && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Physical Bookstore Stock (POS)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={allocateForm.stock}
-                  onChange={(e) => setAllocateForm({ ...allocateForm, stock: e.target.value })}
-                  className={`${uiInputClass} tabular-nums`}
-                />
-                <p className="text-xs text-slate-400 mt-1">Used for walk-in POS sales</p>
-              </div>
-              <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                  Online Storefront Stock (E-Commerce)
-                </label>
-                <input
-                  type="number"
-                  min="0"
-                  value={allocateForm.online_stock}
-                  onChange={(e) => setAllocateForm({ ...allocateForm, online_stock: e.target.value })}
-                  className={`${uiInputClass} tabular-nums`}
-                />
-                <p className="text-xs text-slate-400 mt-1">Reserved during online pre-orders</p>
-              </div>
-            </div>
+        {allocateModalProduct && (() => {
+          const totalPool =
+            Number(allocateModalProduct.stock || 0) + Number(allocateModalProduct.online_stock || 0);
 
-            <div>
-              <label className="block text-sm font-medium text-slate-700 mb-1.5">
-                Adjustment Reason / Notes (optional)
-              </label>
-              <input
-                type="text"
-                value={allocateForm.reason}
-                onChange={(e) => setAllocateForm({ ...allocateForm, reason: e.target.value })}
-                placeholder="e.g. Transferred 5 units from Physical to Online"
-                className={uiInputClass}
-              />
+          const updateOnlineFromInput = (rawVal) => {
+            const parsed = Math.max(0, Math.min(totalPool, Number.parseInt(rawVal, 10) || 0));
+            setAllocateForm({
+              ...allocateForm,
+              online_stock: parsed,
+              stock: totalPool - parsed,
+            });
+          };
+
+          const updatePhysicalFromInput = (rawVal) => {
+            const parsed = Math.max(0, Math.min(totalPool, Number.parseInt(rawVal, 10) || 0));
+            setAllocateForm({
+              ...allocateForm,
+              stock: parsed,
+              online_stock: totalPool - parsed,
+            });
+          };
+
+          const shiftToOnline = (delta) => {
+            const nextOnline = Math.max(
+              0,
+              Math.min(totalPool, Number(allocateForm.online_stock || 0) + delta)
+            );
+            setAllocateForm({
+              ...allocateForm,
+              online_stock: nextOnline,
+              stock: totalPool - nextOnline,
+            });
+          };
+
+          return (
+            <div className="space-y-4">
+              <div className="rounded-xl bg-slate-50 border border-slate-200 p-3 flex items-center justify-between text-xs">
+                <span className="font-medium text-slate-600">
+                  Total Stock to Allocate (Physical + Online)
+                </span>
+                <span className="font-bold text-slate-900 text-sm tabular-nums">
+                  {totalPool} units
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                    Physical Bookstore Stock (POS)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max={totalPool}
+                    value={allocateForm.stock}
+                    onChange={(e) => updatePhysicalFromInput(e.target.value)}
+                    className={`${uiInputClass} tabular-nums`}
+                  />
+                  <p className="text-xs text-slate-400 mt-1">
+                    Increasing POS stock decreases Online stock
+                  </p>
+                </div>
+                <div>
+                  <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                    Online Storefront Stock (E-Commerce)
+                  </label>
+                  <input
+                    type="number"
+                    min="0"
+                    max={totalPool}
+                    value={allocateForm.online_stock}
+                    onChange={(e) => updateOnlineFromInput(e.target.value)}
+                    className={`${uiInputClass} tabular-nums`}
+                  />
+                  <p className="text-xs text-slate-400 mt-1">
+                    Increasing Online stock decreases POS stock
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                <button
+                  type="button"
+                  onClick={() => shiftToOnline(-10)}
+                  disabled={Number(allocateForm.online_stock) <= 0}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 disabled:opacity-40 transition"
+                >
+                  &larr; +10 to POS
+                </button>
+                <button
+                  type="button"
+                  onClick={() => shiftToOnline(-1)}
+                  disabled={Number(allocateForm.online_stock) <= 0}
+                  className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 disabled:opacity-40 transition"
+                >
+                  &larr; +1 to POS
+                </button>
+                <button
+                  type="button"
+                  onClick={() => shiftToOnline(1)}
+                  disabled={Number(allocateForm.stock) <= 0}
+                  className="px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 disabled:opacity-40 transition"
+                >
+                  +1 to Online &rarr;
+                </button>
+                <button
+                  type="button"
+                  onClick={() => shiftToOnline(10)}
+                  disabled={Number(allocateForm.stock) <= 0}
+                  className="px-2.5 py-1.5 rounded-lg border border-indigo-200 bg-indigo-50/70 hover:bg-indigo-100 text-xs font-semibold text-indigo-700 disabled:opacity-40 transition"
+                >
+                  +10 to Online &rarr;
+                </button>
+              </div>
+
+              <div>
+                <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                  Adjustment Reason / Notes (optional)
+                </label>
+                <input
+                  type="text"
+                  value={allocateForm.reason}
+                  onChange={(e) => setAllocateForm({ ...allocateForm, reason: e.target.value })}
+                  placeholder="e.g. Transferred 5 units from Physical to Online"
+                  className={uiInputClass}
+                />
+              </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
       </Modal>
 
       {/* MARK DAMAGED / UNSELLABLE MODAL */}
