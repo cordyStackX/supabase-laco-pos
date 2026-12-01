@@ -135,16 +135,25 @@ start_ecommerce_tunnel() {
         return 0
     fi
 
-    # Do not rotate or spawn tunnels if the local POS backend is not running.
+    # If the persistent systemd daemon is installed, let systemd manage cloudflared
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-enabled lccb-ecommerce-tunnel.service >/dev/null 2>&1; then
+        if systemctl is-active --quiet lccb-ecommerce-tunnel.service; then
+            existing_url=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$TUNNEL_LOG" 2>/dev/null | grep -v '^https://api\.trycloudflare\.com$' | tail -n 1 || true)
+            echo "Persistent Cloudflare Tunnel service is already active${existing_url:+: $existing_url}"
+            [ -n "$existing_url" ] && sync_vercel_tunnel "$existing_url"
+            return 0
+        fi
+    fi
+
+    # Fallback when running without systemd
     if ! curl -fsS --max-time 3 "http://127.0.0.1:5300/api/health" >/dev/null 2>&1; then
         echo "Local POS backend (127.0.0.1:5300) is not running; skipping tunnel check."
         return 0
     fi
 
-    # Check if an active tunnel is already running and reachable
     if pgrep -f "cloudflared tunnel --url http://127.0.0.1:5300" >/dev/null 2>&1 && [ -f "$TUNNEL_LOG" ]; then
         existing_url=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$TUNNEL_LOG" | grep -v '^https://api\.trycloudflare\.com$' | tail -n 1 || true)
-        if [ -n "$existing_url" ] && curl -4 -fsS --retry 2 --retry-delay 2 --max-time 8 "$existing_url/api/health" >/dev/null 2>&1; then
+        if [ -n "$existing_url" ]; then
             echo "Cloudflare Tunnel already active: $existing_url"
             sync_vercel_tunnel "$existing_url"
             return 0
@@ -154,7 +163,7 @@ start_ecommerce_tunnel() {
     echo "Starting Cloudflare HTTP/2 Tunnel to http://127.0.0.1:5300 ..."
     pkill -f "cloudflared tunnel --url http://127.0.0.1:5300" 2>/dev/null || true
     rm -f "$TUNNEL_LOG"
-    nohup cloudflared tunnel --url http://127.0.0.1:5300 --protocol http2 --edge-ip-version 4 --no-autoupdate </dev/null >"$TUNNEL_LOG" 2>&1 &
+    nohup cloudflared tunnel --url http://127.0.0.1:5300 --protocol http2 --no-autoupdate </dev/null >"$TUNNEL_LOG" 2>&1 &
 
     tunnel_url=""
     i=0
