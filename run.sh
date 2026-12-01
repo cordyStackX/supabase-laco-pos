@@ -135,10 +135,16 @@ start_ecommerce_tunnel() {
         return 0
     fi
 
+    # Do not rotate or spawn tunnels if the local POS backend is not running.
+    if ! curl -fsS --max-time 3 "http://127.0.0.1:5300/api/health" >/dev/null 2>&1; then
+        echo "Local POS backend (127.0.0.1:5300) is not running; skipping tunnel check."
+        return 0
+    fi
+
     # Check if an active tunnel is already running and reachable
     if pgrep -f "cloudflared tunnel --url http://127.0.0.1:5300" >/dev/null 2>&1 && [ -f "$TUNNEL_LOG" ]; then
         existing_url=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$TUNNEL_LOG" | grep -v '^https://api\.trycloudflare\.com$' | tail -n 1 || true)
-        if [ -n "$existing_url" ] && curl -fsS --retry 2 --retry-delay 2 --max-time 8 "$existing_url/api/customer/products?limit=1" >/dev/null 2>&1; then
+        if [ -n "$existing_url" ] && curl -4 -fsS --retry 2 --retry-delay 2 --max-time 8 "$existing_url/api/health" >/dev/null 2>&1; then
             echo "Cloudflare Tunnel already active: $existing_url"
             sync_vercel_tunnel "$existing_url"
             return 0
@@ -148,11 +154,11 @@ start_ecommerce_tunnel() {
     echo "Starting Cloudflare HTTP/2 Tunnel to http://127.0.0.1:5300 ..."
     pkill -f "cloudflared tunnel --url http://127.0.0.1:5300" 2>/dev/null || true
     rm -f "$TUNNEL_LOG"
-    nohup cloudflared tunnel --url http://127.0.0.1:5300 --protocol http2 --no-autoupdate </dev/null >"$TUNNEL_LOG" 2>&1 &
+    nohup cloudflared tunnel --url http://127.0.0.1:5300 --protocol http2 --edge-ip-version 4 --no-autoupdate </dev/null >"$TUNNEL_LOG" 2>&1 &
 
     tunnel_url=""
     i=0
-    while [ "$i" -lt 20 ]; do
+    while [ "$i" -lt 30 ]; do
         sleep 1
         if [ -f "$TUNNEL_LOG" ]; then
             tunnel_url=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$TUNNEL_LOG" | grep -v '^https://api\.trycloudflare\.com$' | tail -n 1 || true)
@@ -164,7 +170,7 @@ start_ecommerce_tunnel() {
     done
 
     if [ -z "$tunnel_url" ]; then
-        echo "Warning: Could not obtain Cloudflare Tunnel URL within 20s (check $TUNNEL_LOG)." >&2
+        echo "Warning: Could not obtain Cloudflare Tunnel URL within 30s (check $TUNNEL_LOG)." >&2
         return 0
     fi
 
