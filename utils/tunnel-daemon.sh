@@ -98,4 +98,4 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 echo "[tunnel-daemon] Launching persistent cloudflared tunnel to ${TARGET_URL}..."
-exec cloudflared tunnel --url "$TARGET_URL" --protocol http2 --no-autoupdate >>"$TUNNEL_LOG" 2>&1
+exec cloudflared tunnel --url "$TARGET_URL" --protocol quic --no-autoupdate >>"$TUNNEL_LOG" 2>&1
