@@ -137,7 +137,7 @@ start_ecommerce_tunnel() {
 
     # Check if an active tunnel is already running and reachable
     if pgrep -f "cloudflared tunnel --url http://127.0.0.1:5300" >/dev/null 2>&1 && [ -f "$TUNNEL_LOG" ]; then
-        existing_url=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$TUNNEL_LOG" | tail -n 1 || true)
+        existing_url=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$TUNNEL_LOG" | grep -v '^https://api\.trycloudflare\.com$' | tail -n 1 || true)
         if [ -n "$existing_url" ] && curl -fsS --retry 2 --retry-delay 2 --max-time 8 "$existing_url/api/customer/products?limit=1" >/dev/null 2>&1; then
             echo "Cloudflare Tunnel already active: $existing_url"
             sync_vercel_tunnel "$existing_url"
@@ -155,7 +155,7 @@ start_ecommerce_tunnel() {
     while [ "$i" -lt 20 ]; do
         sleep 1
         if [ -f "$TUNNEL_LOG" ]; then
-            tunnel_url=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$TUNNEL_LOG" | tail -n 1 || true)
+            tunnel_url=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$TUNNEL_LOG" | grep -v '^https://api\.trycloudflare\.com$' | tail -n 1 || true)
             if [ -n "$tunnel_url" ]; then
                 break
             fi
@@ -178,11 +178,12 @@ sync_vercel_tunnel() {
         return 0
     fi
     vercel_json="$ECOMMERCE_VERCEL_DIR/vercel.json"
+    needs_write=1
     if [ -f "$vercel_json" ] && grep -qF "$tunnel_url" "$vercel_json" 2>/dev/null; then
-        echo "vercel.json already up to date with $tunnel_url"
-        return 0
+        needs_write=0
     fi
-    cat > "$vercel_json" <<EOF
+    if [ "$needs_write" -eq 1 ]; then
+        cat > "$vercel_json" <<EOF
 {
   "rewrites": [
     {
@@ -200,15 +201,26 @@ sync_vercel_tunnel() {
   ]
 }
 EOF
+    fi
     (
         cd "$ECOMMERCE_VERCEL_DIR"
         if ! git diff --quiet vercel.json 2>/dev/null; then
-            echo "Syncing new tunnel URL ($tunnel_url) to GitHub/Vercel..."
+            echo "Committing new tunnel URL ($tunnel_url) to Git..."
             git add vercel.json
             git commit -m "Auto-sync Vercel proxy tunnel to $tunnel_url" >/dev/null 2>&1 || true
-            git push origin main >/dev/null 2>&1 && echo "Vercel auto-deploy triggered!" || echo "Warning: git push failed in $ECOMMERCE_VERCEL_DIR" >&2
+        fi
+        ahead=$(git rev-list --count origin/main..HEAD 2>/dev/null || echo "0")
+        if [ "$ahead" -gt 0 ]; then
+            echo "Pushing $ahead pending commit(s) ($tunnel_url) to GitHub/Vercel..."
+            if git push origin main >/dev/null 2>&1; then
+                echo "Vercel auto-deploy triggered!"
+            elif command -v git.exe >/dev/null 2>&1 && git.exe push origin main >/dev/null 2>&1; then
+                echo "Vercel auto-deploy triggered via git.exe!"
+            else
+                echo "Warning: git push failed in $ECOMMERCE_VERCEL_DIR (will retry on next check)" >&2
+            fi
         else
-            echo "vercel.json already up to date with $tunnel_url"
+            echo "vercel.json already synced with origin/main ($tunnel_url)"
         fi
     )
 }
