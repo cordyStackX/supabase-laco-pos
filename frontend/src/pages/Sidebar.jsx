@@ -53,19 +53,22 @@ const NAV_SECTIONS = [
   },
 ];
 
-function SidebarContent({ isAdmin, isItemVisible, isActive, onNavigate }) {
+function SidebarContent({ isAdmin, isItemVisible, isActive, onNavigate, collapsed = false }) {
   return (
     <>
-      <nav className="flex-1 overflow-y-auto py-4 px-3 space-y-5">
-        {NAV_SECTIONS.map((section) => {
+      <nav className={`flex-1 overflow-y-auto py-4 ${collapsed ? "px-2 space-y-3" : "px-3 space-y-5"}`}>
+        {NAV_SECTIONS.map((section, idx) => {
           const visibleItems = section.items.filter(isItemVisible);
           if (visibleItems.length === 0) return null;
           return (
             <div key={section.label || "root"}>
-              {section.label && (
+              {section.label && !collapsed && (
                 <p className="px-3 mb-1.5 text-[11px] font-semibold text-slate-400 uppercase tracking-wider">
                   {section.label}
                 </p>
+              )}
+              {collapsed && idx > 0 && (
+                <div className="mx-3 mb-2 border-t border-slate-100" />
               )}
               <div className="space-y-1">
                 {visibleItems.map((item) => {
@@ -76,7 +79,11 @@ function SidebarContent({ isAdmin, isItemVisible, isActive, onNavigate }) {
                       key={item.to}
                       to={item.to}
                       onClick={onNavigate}
-                      className={`group flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-all duration-150 ${
+                      title={collapsed ? item.label : undefined}
+                      aria-label={item.label}
+                      className={`group flex items-center ${
+                        collapsed ? "justify-center px-2 py-2.5" : "gap-3 px-3 py-2.5"
+                      } rounded-xl text-sm font-medium transition-all duration-150 ${
                         active
                           ? "bg-blue-50 text-blue-700 font-semibold ring-1 ring-inset ring-blue-600/15"
                           : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
@@ -87,7 +94,7 @@ function SidebarContent({ isAdmin, isItemVisible, isActive, onNavigate }) {
                           active ? "text-blue-600" : "text-slate-400 group-hover:text-slate-600"
                         }`}
                       />
-                      <span className="truncate">{item.label}</span>
+                      {!collapsed && <span className="truncate">{item.label}</span>}
                     </Link>
                   );
                 })}
@@ -97,17 +104,28 @@ function SidebarContent({ isAdmin, isItemVisible, isActive, onNavigate }) {
         })}
       </nav>
 
-      <div className="px-4 py-3.5 border-t border-slate-100">
-        <div className="flex items-center justify-between text-[11px] text-slate-400">
-          <span className="font-medium text-slate-500">LCCB Bookstore</span>
-          <span>{isAdmin ? "Admin" : "Staff"} v1.0</span>
-        </div>
+      <div className={`${collapsed ? "px-2 py-3 text-center" : "px-4 py-3.5"} border-t border-slate-100`}>
+        {collapsed ? (
+          <span className="text-[10px] font-semibold text-slate-400">
+            {isAdmin ? "ADM" : "STF"}
+          </span>
+        ) : (
+          <div className="flex items-center justify-between text-[11px] text-slate-400">
+            <span className="font-medium text-slate-500">LCCB Bookstore</span>
+            <span>{isAdmin ? "Admin" : "Staff"} v1.0</span>
+          </div>
+        )}
       </div>
     </>
   );
 }
 
-export default function Sidebar({ sidebarOpen, setSidebarOpen }) {
+export default function Sidebar({
+  sidebarOpen,
+  setSidebarOpen,
+  collapsed = false,
+  onToggleCollapse,
+}) {
   const location = useLocation();
 
   const user = (() => {
@@ -130,8 +148,8 @@ export default function Sidebar({ sidebarOpen, setSidebarOpen }) {
 
   const isActive = (path) => location.pathname === path;
 
-  const brandBlock = (
-    <div className="flex items-center gap-3">
+  const brandBlock = (isCompact = false) => (
+    <div className={`flex items-center ${isCompact ? "justify-center" : "gap-3 min-w-0"}`}>
       <div className="w-9 h-9 rounded-xl overflow-hidden bg-white ring-1 ring-slate-200 shadow-xs shrink-0">
         <img
           src={LccbLogo}
@@ -139,28 +157,52 @@ export default function Sidebar({ sidebarOpen, setSidebarOpen }) {
           className="w-full h-full object-cover scale-125"
         />
       </div>
-      <div className="min-w-0">
-        <p className="text-sm font-bold text-slate-900 leading-tight truncate">
-          LCCB Bookstore
-        </p>
-        <p className="text-[11px] text-slate-400 font-medium">
-          {isAdmin ? "Admin Console" : "Staff Terminal"}
-        </p>
-      </div>
+      {!isCompact && (
+        <div className="min-w-0">
+          <p className="text-sm font-bold text-slate-900 leading-tight truncate">
+            LCCB Bookstore
+          </p>
+          <p className="text-[11px] text-slate-400 font-medium">
+            {isAdmin ? "Admin Console" : "Staff Terminal"}
+          </p>
+        </div>
+      )}
     </div>
   );
 
   return (
     <>
       {/* Desktop sidebar */}
-      <aside className="hidden lg:flex fixed top-0 left-0 h-full w-64 bg-white border-r border-slate-200/80 flex-col z-40">
-        <div className="h-16 flex items-center px-5 border-b border-slate-100 shrink-0">
-          {brandBlock}
+      <aside
+        className={`hidden lg:flex fixed top-0 left-0 h-full bg-white border-r border-slate-200/80 flex-col z-40 transition-all duration-200 ${
+          collapsed ? "w-20" : "w-64"
+        }`}
+      >
+        <div
+          className={`h-16 flex items-center ${
+            collapsed ? "justify-center px-2" : "justify-between px-4"
+          } border-b border-slate-100 shrink-0`}
+        >
+          {brandBlock(collapsed)}
+          {!collapsed && onToggleCollapse && (
+            <button
+              type="button"
+              onClick={onToggleCollapse}
+              title="Minimize sidebar"
+              aria-label="Minimize sidebar"
+              className="h-8 w-8 flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 transition shrink-0"
+            >
+              <svg className="w-4 h-4" fill="none" stroke="currentColor" strokeWidth={2} viewBox="0 0 24 24">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M11 19l-7-7 7-7m8 14l-7-7 7-7" />
+              </svg>
+            </button>
+          )}
         </div>
         <SidebarContent
           isAdmin={isAdmin}
           isItemVisible={isItemVisible}
           isActive={isActive}
+          collapsed={collapsed}
         />
       </aside>
 
@@ -173,7 +215,7 @@ export default function Sidebar({ sidebarOpen, setSidebarOpen }) {
           />
           <aside className="fixed top-0 left-0 h-full w-72 bg-white border-r border-slate-200 shadow-2xl flex flex-col animate-slideIn">
             <div className="h-16 flex items-center justify-between px-5 border-b border-slate-100 shrink-0">
-              {brandBlock}
+              {brandBlock(false)}
               <button
                 type="button"
                 onClick={() => setSidebarOpen(false)}
@@ -188,6 +230,7 @@ export default function Sidebar({ sidebarOpen, setSidebarOpen }) {
               isItemVisible={isItemVisible}
               isActive={isActive}
               onNavigate={() => setSidebarOpen(false)}
+              collapsed={false}
             />
           </aside>
         </div>

@@ -4,7 +4,12 @@ import { clearSession } from "../lib/api";
 import { LogOutIcon, MenuIcon } from "../components/Icons";
 import { ConfirmDialog } from "../components/ui/Primitives";
 
-export default function TopNavbar({ title, onMenuToggle }) {
+export default function TopNavbar({
+  title,
+  onMenuToggle,
+  sidebarCollapsed = false,
+  onToggleSidebarCollapse,
+}) {
   const navigate = useNavigate();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
@@ -41,6 +46,17 @@ export default function TopNavbar({ title, onMenuToggle }) {
           >
             <MenuIcon className="w-4 h-4" />
           </button>
+          {onToggleSidebarCollapse && (
+            <button
+              type="button"
+              onClick={onToggleSidebarCollapse}
+              title={sidebarCollapsed ? "Expand sidebar" : "Minimize sidebar"}
+              aria-label={sidebarCollapsed ? "Expand sidebar" : "Minimize sidebar"}
+              className="hidden lg:flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition"
+            >
+              <MenuIcon className="w-4 h-4" />
+            </button>
+          )}
           <h1 className="text-base sm:text-lg font-semibold text-slate-900 tracking-tight truncate">
             {title}
           </h1>
