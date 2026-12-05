@@ -415,16 +415,11 @@ export const SalesReceiptIcon = (p) => (
   </Icon>
 );
 
-export const InventoryBoxIcon = (p) => (
+export const InventoryLayersIcon = (p) => (
   <Icon {...p}>
-    <path
-      d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"
-      fill="currentColor"
-      fillOpacity="0.14"
-    />
-    <path d="m3.3 7 8.7 5 8.7-5" />
-    <path d="M12 22V12" />
-    <path d="m7.5 4.27 9 5.15" />
+    <path d="m12 3 9 4.5-9 4.5-9-4.5L12 3Z" fill="currentColor" fillOpacity="0.16" />
+    <path d="m3 12 9 4.5 9-4.5" />
+    <path d="m3 16.5 9 4.5 9-4.5" />
   </Icon>
 );
 

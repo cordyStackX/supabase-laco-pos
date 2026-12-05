@@ -9,7 +9,7 @@ import {
   PosTerminalIcon,
   SalesReceiptIcon,
   SalesReportIcon,
-  InventoryBoxIcon,
+  InventoryLayersIcon,
   RestockTruckIcon,
   AuditLogIcon,
   StaffShieldIcon,
@@ -42,7 +42,7 @@ const NAV_SECTIONS = [
   {
     label: "Inventory",
     items: [
-      { to: "/stock", icon: InventoryBoxIcon, label: "Inventory", adminOnly: false, staffAllowed: true },
+      { to: "/stock", icon: InventoryLayersIcon, label: "Inventory", adminOnly: false, staffAllowed: true },
       { to: "/restock", icon: RestockTruckIcon, label: "Restock", adminOnly: true },
       { to: "/inventory-log", icon: AuditLogIcon, label: "Inventory Log", adminOnly: false, inventoryLog: true },
     ],
