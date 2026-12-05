@@ -1,15 +1,11 @@
 import React, { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { clearSession } from "../lib/api";
-import { LogOutIcon, MenuIcon } from "../components/Icons";
+import { LogOutIcon } from "../components/Icons";
 import { ConfirmDialog } from "../components/ui/Primitives";
+import LccbLogo from "../assets/LCCB-Logo.jpeg";
 
-export default function TopNavbar({
-  title,
-  onMenuToggle,
-  sidebarCollapsed = false,
-  onToggleSidebarCollapse,
-}) {
+export default function TopNavbar({ title, onMenuToggle }) {
   const navigate = useNavigate();
   const [showLogoutConfirm, setShowLogoutConfirm] = useState(false);
 
@@ -36,25 +32,21 @@ export default function TopNavbar({
   return (
     <header className="sticky top-0 z-30 h-16 bg-white/90 backdrop-blur-md border-b border-slate-200/80 shrink-0">
       <div className="flex items-center justify-between px-4 sm:px-6 h-full">
-        {/* Left: hamburger + title */}
+        {/* Left: mobile logo toggle + title */}
         <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={onMenuToggle}
-            aria-label="Open navigation menu"
-            className="lg:hidden h-9 w-9 flex items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition"
-          >
-            <MenuIcon className="w-4 h-4" />
-          </button>
-          {onToggleSidebarCollapse && (
+          {onMenuToggle && (
             <button
               type="button"
-              onClick={onToggleSidebarCollapse}
-              title={sidebarCollapsed ? "Expand sidebar" : "Minimize sidebar"}
-              aria-label={sidebarCollapsed ? "Expand sidebar" : "Minimize sidebar"}
-              className="hidden lg:flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition"
+              onClick={onMenuToggle}
+              title="Open sidebar"
+              aria-label="Open navigation menu"
+              className="lg:hidden w-9 h-9 rounded-xl overflow-hidden bg-white ring-1 ring-slate-200 hover:ring-blue-400 shadow-xs shrink-0 transition active:scale-95 cursor-pointer"
             >
-              <MenuIcon className="w-4 h-4" />
+              <img
+                src={LccbLogo}
+                alt="LCCB Logo"
+                className="w-full h-full object-cover scale-125"
+              />
             </button>
           )}
           <h1 className="text-base sm:text-lg font-semibold text-slate-900 tracking-tight truncate">

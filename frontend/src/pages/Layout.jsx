@@ -39,8 +39,6 @@ export default function Layout({ title, children }) {
         <TopNavbar
           title={title}
           onMenuToggle={() => setSidebarOpen(true)}
-          sidebarCollapsed={sidebarCollapsed}
-          onToggleSidebarCollapse={toggleSidebarCollapsed}
         />
         <main className="flex-1 overflow-y-auto min-h-0">{children}</main>
       </div>

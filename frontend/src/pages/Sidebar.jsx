@@ -150,27 +150,51 @@ export default function Sidebar({
 
   const isActive = (path) => location.pathname === path;
 
-  const brandBlock = (isCompact = false) => (
-    <div className={`flex items-center ${isCompact ? "justify-center" : "gap-3 min-w-0"}`}>
-      <div className="w-9 h-9 rounded-xl overflow-hidden bg-white ring-1 ring-slate-200 shadow-xs shrink-0">
-        <img
-          src={LccbLogo}
-          alt="LCCB Logo"
-          className="w-full h-full object-cover scale-125"
-        />
-      </div>
-      {!isCompact && (
-        <div className="min-w-0">
-          <p className="text-sm font-bold text-slate-900 leading-tight truncate">
-            LCCB Bookstore
-          </p>
-          <p className="text-[11px] text-slate-400 font-medium">
-            {isAdmin ? "Admin Console" : "Staff Terminal"}
-          </p>
+  const brandBlock = (isCompact = false, onBrandClick = null) => {
+    const content = (
+      <>
+        <div className="w-9 h-9 rounded-xl overflow-hidden bg-white ring-1 ring-slate-200 group-hover:ring-blue-400 shadow-xs shrink-0 transition">
+          <img
+            src={LccbLogo}
+            alt="LCCB Logo"
+            className="w-full h-full object-cover scale-125"
+          />
         </div>
-      )}
-    </div>
-  );
+        {!isCompact && (
+          <div className="min-w-0 text-left">
+            <p className="text-sm font-bold text-slate-900 leading-tight truncate">
+              LCCB Bookstore
+            </p>
+            <p className="text-[11px] text-slate-400 font-medium">
+              {isAdmin ? "Admin Console" : "Staff Terminal"}
+            </p>
+          </div>
+        )}
+      </>
+    );
+
+    if (onBrandClick) {
+      return (
+        <button
+          type="button"
+          onClick={onBrandClick}
+          title={isCompact ? "Expand sidebar" : "Minimize sidebar"}
+          aria-label={isCompact ? "Expand sidebar" : "Minimize sidebar"}
+          className={`group flex items-center ${
+            isCompact ? "justify-center" : "gap-3 min-w-0"
+          } rounded-xl cursor-pointer transition active:scale-95 focus:outline-none`}
+        >
+          {content}
+        </button>
+      );
+    }
+
+    return (
+      <div className={`flex items-center ${isCompact ? "justify-center" : "gap-3 min-w-0"}`}>
+        {content}
+      </div>
+    );
+  };
 
   return (
     <>
@@ -185,7 +209,7 @@ export default function Sidebar({
             collapsed ? "justify-center px-2" : "justify-between px-4"
           } border-b border-slate-100 shrink-0`}
         >
-          {brandBlock(collapsed)}
+          {brandBlock(collapsed, onToggleCollapse)}
           {!collapsed && onToggleCollapse && (
             <button
               type="button"
