@@ -76,18 +76,27 @@ while ! curl -fsS --max-time 3 "${TARGET_URL}/api/health" >/dev/null 2>&1; do
     sleep 5
 done
 
-# Background watcher that waits once for the URL printed by THIS cloudflared instance and syncs Vercel
+# Background watcher:
+# 1. Syncs the new trycloudflare.com URL to Vercel once provisioned.
+# 2. Stays alive to detect permanent server-side expiry ("Unauthorized: Tunnel not found"),
+#    and triggers a clean restart via systemd ONLY when Cloudflare deletes the quick tunnel.
+MAIN_PID=$$
 (
     synced_url=""
     while true; do
-        url=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$TUNNEL_LOG" 2>/dev/null | grep -v '^https://api\.trycloudflare\.com$' | tail -n 1 || true)
-        if [ -n "$url" ] && [ "$url" != "$synced_url" ]; then
-            echo "[tunnel-daemon] Detected active tunnel URL: $url"
-            sync_vercel_tunnel "$url" || true
-            synced_url="$url"
-            break
+        if [ -z "$synced_url" ]; then
+            url=$(grep -oE 'https://[a-zA-Z0-9-]+\.trycloudflare\.com' "$TUNNEL_LOG" 2>/dev/null | grep -v '^https://api\.trycloudflare\.com$' | tail -n 1 || true)
+            if [ -n "$url" ]; then
+                echo "[tunnel-daemon] Detected active tunnel URL: $url"
+                sync_vercel_tunnel "$url" || true
+                synced_url="$url"
+            fi
+        elif grep -q "Unauthorized: Tunnel not found" "$TUNNEL_LOG" 2>/dev/null; then
+            echo "[tunnel-daemon] Cloudflare permanently expired quick tunnel ($synced_url); restarting for a fresh tunnel..." >&2
+            kill -TERM "$MAIN_PID" 2>/dev/null || true
+            exit 0
         fi
-        sleep 1
+        sleep 5
     done
 ) &
 WATCHER_PID=$!
