@@ -328,3 +328,124 @@ export const BarcodeIcon = (p) => (
     <path d="M21 5v14" />
   </Icon>
 );
+
+export const DashboardGridIcon = (p) => (
+  <Icon {...p}>
+    <rect x="3" y="3" width="7.5" height="8.5" rx="2" fill="currentColor" fillOpacity="0.14" />
+    <rect x="13.5" y="3" width="7.5" height="5.5" rx="2" />
+    <rect x="13.5" y="11.5" width="7.5" height="9.5" rx="2" fill="currentColor" fillOpacity="0.14" />
+    <rect x="3" y="14.5" width="7.5" height="6.5" rx="2" />
+  </Icon>
+);
+
+export const StoreOrdersIcon = (p) => (
+  <Icon {...p}>
+    <path
+      d="M5 7h14l1 12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2L5 7Z"
+      fill="currentColor"
+      fillOpacity="0.14"
+    />
+    <path d="M8.5 7V5.5a3.5 3.5 0 0 1 7 0V7" />
+    <path d="m9.5 14 1.8 1.8 3.4-3.6" />
+  </Icon>
+);
+
+export const OnlineReportIcon = (p) => (
+  <Icon {...p}>
+    <circle cx="12" cy="12" r="9" fill="currentColor" fillOpacity="0.12" />
+    <path d="M3.5 12h17" />
+    <path d="M12 3a13.5 13.5 0 0 1 3.5 9 13.5 13.5 0 0 1-3.5 9 13.5 13.5 0 0 1-3.5-9A13.5 13.5 0 0 1 12 3Z" />
+  </Icon>
+);
+
+export const PosTerminalIcon = (p) => (
+  <Icon {...p}>
+    <rect x="3" y="4" width="18" height="11" rx="2" fill="currentColor" fillOpacity="0.14" />
+    <path d="M7 19h10" />
+    <path d="M9.5 15v4" />
+    <path d="M14.5 15v4" />
+    <path d="M7 9.5h4" />
+    <circle cx="16" cy="9.5" r="1.2" fill="currentColor" />
+  </Icon>
+);
+
+export const SalesReportIcon = (p) => (
+  <Icon {...p}>
+    <path d="M3 3v18h18" />
+    <rect x="6.5" y="13" width="3" height="5" rx="0.8" fill="currentColor" fillOpacity="0.2" />
+    <rect x="11.5" y="9" width="3" height="9" rx="0.8" fill="currentColor" fillOpacity="0.2" />
+    <rect x="16.5" y="5" width="3" height="13" rx="0.8" fill="currentColor" fillOpacity="0.2" />
+  </Icon>
+);
+
+export const RestockTruckIcon = (p) => (
+  <Icon {...p}>
+    <path d="M3 6h11v10H3z" fill="currentColor" fillOpacity="0.14" />
+    <path d="M14 9h4l3 3v4h-7V9Z" />
+    <circle cx="7.5" cy="18" r="2" />
+    <circle cx="17.5" cy="18" r="2" />
+    <path d="M8.5 9.5v3" />
+    <path d="M7 11h3" />
+  </Icon>
+);
+
+export const CustomersIcon = (p) => (
+  <Icon {...p}>
+    <circle cx="9" cy="7.5" r="3.5" fill="currentColor" fillOpacity="0.14" />
+    <path
+      d="M3 20v-1.5a4.5 4.5 0 0 1 4.5-4.5h3a4.5 4.5 0 0 1 4.5 4.5V20"
+      fill="currentColor"
+      fillOpacity="0.12"
+    />
+    <path d="M16 4.5a3.2 3.2 0 0 1 0 6.2" />
+    <path d="M21 20v-1.5a4 4 0 0 0-3-3.85" />
+  </Icon>
+);
+
+export const SalesReceiptIcon = (p) => (
+  <Icon {...p}>
+    <path
+      d="M5 3v18l2.3-1.3L9.6 21l2.4-1.3L14.4 21l2.3-1.3L19 21V3H5Z"
+      fill="currentColor"
+      fillOpacity="0.14"
+    />
+    <path d="M8.5 8h7" />
+    <path d="M8.5 12h7" />
+    <path d="M8.5 16h4.5" />
+  </Icon>
+);
+
+export const InventoryBoxIcon = (p) => (
+  <Icon {...p}>
+    <path
+      d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"
+      fill="currentColor"
+      fillOpacity="0.14"
+    />
+    <path d="m3.3 7 8.7 5 8.7-5" />
+    <path d="M12 22V12" />
+    <path d="m7.5 4.27 9 5.15" />
+  </Icon>
+);
+
+export const AuditLogIcon = (p) => (
+  <Icon {...p}>
+    <rect x="5" y="4" width="14" height="17" rx="2" fill="currentColor" fillOpacity="0.12" />
+    <path d="M9 4V2.8A.8.8 0 0 1 9.8 2h4.4a.8.8 0 0 1 .8.8V4" />
+    <path d="M9 10h6" />
+    <path d="M9 14h6" />
+    <path d="M9 17.5h3.5" />
+  </Icon>
+);
+
+export const StaffShieldIcon = (p) => (
+  <Icon {...p}>
+    <path
+      d="M12 3 4.5 6.2v5.3c0 4.6 3.2 8.7 7.5 9.8 4.3-1.1 7.5-5.2 7.5-9.8V6.2L12 3Z"
+      fill="currentColor"
+      fillOpacity="0.14"
+    />
+    <circle cx="12" cy="10" r="2.2" />
+    <path d="M8.5 16.2a4.2 4.2 0 0 1 7 0" />
+  </Icon>
+);

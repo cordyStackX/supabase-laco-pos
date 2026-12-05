@@ -2,53 +2,55 @@ import React from "react";
 import { Link, useLocation } from "react-router-dom";
 import LccbLogo from "../assets/LCCB-Logo.jpeg";
 import {
-  ChartIcon,
-  ShoppingBagIcon,
-  UsersIcon,
-  ReceiptIcon,
-  PackageIcon,
-  ResetIcon,
-  BoxIcon,
+  DashboardGridIcon,
+  StoreOrdersIcon,
+  CustomersIcon,
+  OnlineReportIcon,
+  PosTerminalIcon,
+  SalesReceiptIcon,
+  SalesReportIcon,
+  InventoryBoxIcon,
+  RestockTruckIcon,
+  AuditLogIcon,
+  StaffShieldIcon,
   XIcon,
-  TagsIcon,
-  CartIcon,
 } from "../components/Icons";
 
 const NAV_SECTIONS = [
   {
     label: null,
     items: [
-      { to: "/admin-dashboard", icon: ChartIcon, label: "Dashboard", adminOnly: true },
+      { to: "/admin-dashboard", icon: DashboardGridIcon, label: "Dashboard", adminOnly: true },
     ],
   },
   {
     label: "Online Store",
     items: [
-      { to: "/orders", icon: ShoppingBagIcon, label: "Orders", adminOnly: true },
-      { to: "/customers", icon: UsersIcon, label: "Customers", adminOnly: true },
-      { to: "/online-reports", icon: TagsIcon, label: "Online Reports", adminOnly: true },
+      { to: "/orders", icon: StoreOrdersIcon, label: "Orders", adminOnly: true },
+      { to: "/customers", icon: CustomersIcon, label: "Customers", adminOnly: true },
+      { to: "/online-reports", icon: OnlineReportIcon, label: "Online Reports", adminOnly: true },
     ],
   },
   {
     label: "Point of Sale",
     items: [
-      { to: "/dashboard", icon: CartIcon, label: "POS Terminal", adminOnly: false },
-      { to: "/sales", icon: ReceiptIcon, label: "Sales", adminOnly: true },
-      { to: "/sales-report", icon: ChartIcon, label: "Sales Report", adminOnly: true },
+      { to: "/dashboard", icon: PosTerminalIcon, label: "POS Terminal", adminOnly: false },
+      { to: "/sales", icon: SalesReceiptIcon, label: "Sales", adminOnly: true },
+      { to: "/sales-report", icon: SalesReportIcon, label: "Sales Report", adminOnly: true },
     ],
   },
   {
     label: "Inventory",
     items: [
-      { to: "/stock", icon: BoxIcon, label: "Inventory", adminOnly: false, staffAllowed: true },
-      { to: "/restock", icon: ResetIcon, label: "Restock", adminOnly: true },
-      { to: "/inventory-log", icon: PackageIcon, label: "Inventory Log", adminOnly: false, inventoryLog: true },
+      { to: "/stock", icon: InventoryBoxIcon, label: "Inventory", adminOnly: false, staffAllowed: true },
+      { to: "/restock", icon: RestockTruckIcon, label: "Restock", adminOnly: true },
+      { to: "/inventory-log", icon: AuditLogIcon, label: "Inventory Log", adminOnly: false, inventoryLog: true },
     ],
   },
   {
     label: "Administration",
     items: [
-      { to: "/manage-staff", icon: UsersIcon, label: "Manage Staff", adminOnly: true },
+      { to: "/manage-staff", icon: StaffShieldIcon, label: "Manage Staff", adminOnly: true },
     ],
   },
 ];
@@ -90,8 +92,8 @@ function SidebarContent({ isAdmin, isItemVisible, isActive, onNavigate, collapse
                       }`}
                     >
                       <Icon
-                        className={`w-[18px] h-[18px] shrink-0 transition-colors ${
-                          active ? "text-blue-600" : "text-slate-400 group-hover:text-slate-600"
+                        className={`w-5 h-5 shrink-0 transition-colors ${
+                          active ? "text-blue-600" : "text-slate-500 group-hover:text-slate-800"
                         }`}
                       />
                       {!collapsed && <span className="truncate">{item.label}</span>}
